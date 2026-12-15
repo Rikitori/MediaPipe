@@ -1,0 +1,157 @@
+"""
+He thong am thanh cho game KE SAN ALIEN (ALIEN HUNTER):
+- Hieu ung am thanh (SFX) cho 5 ky nang, vat pham, Alien, Boss.
+- Nhac nen (BGM) rieng cho tung man va nhac dau Boss kich tinh.
+- Ho tro bat/tat am thanh (Mute) va dieu chinh am luong (0% - 100%).
+"""
+
+import os
+import pygame
+
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+AUDIO_DIR = os.path.join(BASE_DIR, "assets", "audio")
+
+SFX_FILES = {
+    "plasma_shot": "sfx_plasma_shot.wav",
+    "energy_shield": "sfx_energy_shield.wav",
+    "plasma_bomb": "sfx_plasma_bomb.wav",
+    "laser_storm": "sfx_laser_storm.wav",
+    "recovery": "sfx_recovery.wav",
+    "item_pickup": "sfx_item_pickup.wav",
+    "alien_attack": "sfx_alien_attack.wav",
+    "grunt_attack": "sfx_grunt_attack.wav",
+    "runner_attack": "sfx_runner_attack.wav",
+    "tank_attack": "sfx_tank_attack.wav",
+    "buff_pickup": "sfx_buff_pickup.wav",
+    "alien_death": "sfx_alien_death.wav",
+    "boss_appear": "sfx_boss_appear.wav",
+    "boss_attack": "sfx_boss_attack.wav",
+    "thunder_clones": "sfx_thunder_clones.wav",
+    "void_domain": "sfx_void_domain.wav",
+    "finisher_explosion": "sfx_finisher_explosion.wav",
+}
+
+SOUNDS_DIR = os.path.join(BASE_DIR, "assets", "sounds")
+MUSIC_DIR = os.path.join(BASE_DIR, "assets", "music")
+
+BGM_FILES = {
+    "stage1": "bgm_stage1.wav",
+    "stage2": "bgm_stage2.wav",
+    "stage3": "bgm_stage3.wav",
+    "stage4": "bgm_stage4.wav",
+    "stage5": "bgm_stage5.wav",
+    "stage6": "bgm_training.wav",
+    "boss": "bgm_boss.wav",
+    "boss_void": "bgm_boss_void.wav",
+}
+
+
+class AudioManager:
+    """Quan ly phat SFX va nhac nen BGM co chong chong cheo & dieu chinh am luong."""
+
+    def __init__(self):
+        self.enabled = False
+        self.muted = False
+        self.volume = 0.70
+        self.sounds = {}
+        self.current_bgm = None
+        self._last_play_ms = {}
+
+        try:
+            if not pygame.mixer.get_init():
+                pygame.mixer.init(frequency=22050, size=-16, channels=2, buffer=512)
+            self.enabled = True
+        except pygame.error:
+            self.enabled = False
+            return
+
+        for name, fname in SFX_FILES.items():
+            path = os.path.join(SOUNDS_DIR, fname)
+            if not os.path.exists(path):
+                path = os.path.join(AUDIO_DIR, fname)
+            if os.path.exists(path):
+                try:
+                    snd = pygame.mixer.Sound(path)
+                    snd.set_volume(self.volume)
+                    self.sounds[name] = snd
+                except pygame.error:
+                    pass
+
+    def _apply_volume(self):
+        if not self.enabled:
+            return
+        eff = 0.0 if self.muted else self.volume
+        for snd in self.sounds.values():
+            snd.set_volume(eff)
+        try:
+            pygame.mixer.music.set_volume(eff * 0.55)
+        except pygame.error:
+            pass
+
+    def toggle_mute(self):
+        self.muted = not self.muted
+        self._apply_volume()
+        return self.muted
+
+    def change_volume(self, delta):
+        self.volume = max(0.0, min(1.0, round(self.volume + delta, 2)))
+        if self.volume > 0.0 and self.muted:
+            self.muted = False
+        self._apply_volume()
+        return self.volume
+
+    def play_sfx(self, name, min_gap_ms=50):
+        """Phat hieu ung am thanh co gioi han tan suat tranh re loa."""
+        if not self.enabled or self.muted:
+            return
+        snd = self.sounds.get(name)
+        if snd is None:
+            return
+        now = pygame.time.get_ticks()
+        last = self._last_play_ms.get(name, -9999)
+        if now - last < min_gap_ms:
+            return
+        self._last_play_ms[name] = now
+        try:
+            snd.play()
+        except pygame.error:
+            pass
+
+    def play_bgm(self, track_key):
+        """Chuyen nhac nen vong lap theo man choi hoac Boss (khong load lai neu dang phat)."""
+        if not self.enabled:
+            return
+        if track_key == self.current_bgm:
+            return
+        fname = BGM_FILES.get(track_key)
+        if not fname:
+            return
+        path = os.path.join(MUSIC_DIR, fname)
+        if not os.path.exists(path):
+            path = os.path.join(AUDIO_DIR, fname)
+        if not os.path.exists(path):
+            return
+        try:
+            pygame.mixer.music.load(path)
+            pygame.mixer.music.set_volume(0.0 if self.muted else self.volume * 0.55)
+            pygame.mixer.music.play(-1)
+            self.current_bgm = track_key
+        except pygame.error:
+            pass
+
+    def stop_bgm(self):
+        if not self.enabled:
+            return
+        try:
+            pygame.mixer.music.stop()
+        except pygame.error:
+            pass
+        self.current_bgm = None
+
+    def get_status_label(self):
+        if not self.enabled:
+            return "ÂM THANH: LỖI"
+        if self.muted or self.volume <= 0.0:
+            return "ÂM THANH: TẮT [M]"
+        return f"ÂM THANH: {int(round(self.volume * 100))}% [M / [ ]]"

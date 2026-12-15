@@ -3,9 +3,9 @@
 .venv-1/
 .venv311/
 .venv*/
-venv/
-env/
-ENV/
+/venv/
+/env/
+/ENV/
 
 # Python bytecode & cache
 __pycache__/
@@ -37,10 +37,7 @@ build/
 *.swo
 *~
 
-# Local runtime save data & temporary/cache files
-backups/
-backup_pre_upgrade/
-save_game.json
+# Local temporary/cache files
 *.log
 *.tmp
 *.bak

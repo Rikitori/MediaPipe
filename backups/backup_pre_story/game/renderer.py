@@ -1,0 +1,1738 @@
+"""
+He thong ve giao dien Sci-Fi 3 khu vuc can doi (1360x760) cho
+ALIEN HUNTER - ABANDONED SPACE STATION:
+- BEN TRAI (276px) : Minimap thoi gian thuc (toan bo ban do + chu thich) + Trang thai MediaPipe + Nut Scanner/Medkit
+- O GIUA (808px)   : Khu vuc gameplay thuc te (khong bi bang nhiem vu che), thanh HP gon, Webcam goc duoi phai gameplay
+- BEN PHAI (276px) : Bang nhiem vu, tien do hoan thanh man, kho 7 vat pham & danh sach 4 phi hanh doan
+"""
+
+import math
+import random
+import pygame
+
+from game.config import (
+    AUDIO_MUTE_BUTTON,
+    AUDIO_VOL_DOWN_BUTTON,
+    AUDIO_VOL_UP_BUTTON,
+    BACK_BUTTON,
+    BLACK,
+    BLUE,
+    CYAN,
+    EASY_MODE_CONFIG,
+    GAME_OVER_MENU_BUTTON,
+    GAME_OVER_RETRY_BUTTON,
+    GOLD,
+    GREEN,
+    HEIGHT,
+    HOME_ACHIEVEMENTS_BUTTON,
+    HOME_CREW_BUTTON,
+    HOME_EXIT_BUTTON,
+    HOME_INTRO_BUTTON,
+    HOME_MODE_AI_BTN,
+    HOME_MODE_PLAYER_BTN,
+    HOME_PLAY_BUTTON,
+    HOME_SETTINGS_BUTTON,
+    HOME_STAGE_BUTTON,
+    HUD_MEDKIT_BUTTON,
+    HUD_SCANNER_BUTTON,
+    LEFT_PANEL_RECT,
+    LOW_FX_BUTTON,
+    MAP_BUTTONS,
+    METAL_DARK,
+    MISSION_CONTINUE_BUTTON,
+    MISSION_HOME_BUTTON,
+    MISSION_REPLAY_BUTTON,
+    MUTED,
+    ORANGE,
+    PANEL,
+    PAUSE_HOME_BUTTON,
+    PAUSE_REPLAY_BUTTON,
+    PAUSE_RESUME_BUTTON,
+    PAUSE_STAGE_SELECT_BUTTON,
+    PLAY_VIEWPORT,
+    PURPLE,
+    RED,
+    RIGHT_PANEL_RECT,
+    SCANNER_CLOSE_BUTTON,
+    SCANNER_CONFIRM_BUTTON,
+    SCANNER_RETRY_BUTTON,
+    SKILL_CONFIG,
+    TRAIN_RESET_CD_BUTTON,
+    TRAIN_RESET_HP_BUTTON,
+    VICTORY_HOME_BUTTON,
+    VICTORY_REPLAY_BUTTON,
+    VICTORY_STAGE_BUTTON,
+    WEBCAM_CARD_SIZE,
+    WEBCAM_SIZE,
+    WHITE,
+    WIDTH,
+    YELLOW,
+)
+from game.intro_views import (
+    draw_enemies_and_crew_info,
+    draw_how_to_play,
+    draw_intro_menu,
+    draw_items_info,
+    draw_story,
+)
+from game.items_data import BUFF_SPECS, CREW_ORDER, CREW_SPECS, MISSION_ITEM_ORDER, MISSION_ITEMS, MONSTER_SPECS
+from game.sprites import SpriteManager
+from game.station_maps import MAP_COLS, MAP_META, MAP_ROWS, TILE_SIZE, WORLD_H, WORLD_W
+
+
+class Renderer:
+    def __init__(self, screen):
+        self.screen = screen
+        self.sprites = SpriteManager()
+        font_name = "Tahoma"
+        self.font = pygame.font.SysFont(font_name, 19, bold=True)
+        self.small_font = pygame.font.SysFont(font_name, 14)
+        self.small_bold = pygame.font.SysFont(font_name, 14, bold=True)
+        self.tiny_font = pygame.font.SysFont(font_name, 12)
+        self.tiny_bold = pygame.font.SysFont(font_name, 12, bold=True)
+        self.hud_tiny = pygame.font.SysFont(font_name, 11)
+        self.hud_tiny_bold = pygame.font.SysFont(font_name, 11, bold=True)
+        self.big_font = pygame.font.SysFont(font_name, 38, bold=True)
+        self.title_font = pygame.font.SysFont(font_name, 48, bold=True)
+
+        # Thanh HP gon tren cung khu vuc gameplay (ban trong suot)
+        self._top_combat_bar = pygame.Surface((PLAY_VIEWPORT.width - 20, 42), pygame.SRCALPHA)
+        pygame.draw.rect(self._top_combat_bar, (8, 14, 28, 212), (0, 0, PLAY_VIEWPORT.width - 20, 42), border_radius=9)
+        pygame.draw.rect(self._top_combat_bar, (56, 232, 255, 175), (0, 0, PLAY_VIEWPORT.width - 20, 42), 1, border_radius=9)
+
+        # Cache surface tinh & hieu ung de dat 60 FPS on dinh (tranh cap phat moi frame)
+        self._cached_map_uid = None
+        self._baked_world = None
+        self._baked_minimap = None
+        self._ambient_nodes = []
+        self._ambient_sparks = []
+        self._smoke_puffs = []
+
+        self._dim_full = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        self._dim_full.fill((6, 10, 22, 205))
+        self._dim_menu = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        self._dim_menu.fill((6, 12, 26, 158))
+
+        self._shadows = {
+            "sm": self._make_shadow(40, 15, 130),
+            "md": self._make_shadow(54, 19, 140),
+            "lg": self._make_shadow(72, 24, 150),
+        }
+        self._aura_cache = {}
+        self._low_hp_vignette = self._build_low_hp_vignette(PLAY_VIEWPORT.width, PLAY_VIEWPORT.height)
+        self._webcam_glow_cache = {}
+
+    @staticmethod
+    def _make_shadow(w, h, alpha):
+        s = pygame.Surface((w, h), pygame.SRCALPHA)
+        pygame.draw.ellipse(s, (3, 6, 14, alpha), (0, 0, w, h))
+        pygame.draw.ellipse(s, (2, 4, 10, min(255, alpha + 35)), (w // 6, h // 5, w * 2 // 3, h * 3 // 5))
+        return s
+
+    @staticmethod
+    def _build_low_hp_vignette(w, h):
+        s = pygame.Surface((w, h), pygame.SRCALPHA)
+        for i in range(18):
+            a = int(110 * ((18 - i) / 18.0) ** 1.6)
+            pygame.draw.rect(s, (255, 32, 56, a), (i * 2, i * 2, w - i * 4, h - i * 4), 2)
+        return s
+
+    def _get_aura(self, radius, color, alpha):
+        key = (int(radius), color, int(alpha) // 16 * 16)
+        surf = self._aura_cache.get(key)
+        if surf is not None:
+            return surf
+        r = max(4, int(radius))
+        s = pygame.Surface((r * 2 + 4, r * 2 + 4), pygame.SRCALPHA)
+        c = (r + 2, r + 2)
+        pygame.draw.circle(s, (*color, max(0, min(255, int(alpha * 0.35)))), c, r)
+        pygame.draw.circle(s, (*color, max(0, min(255, int(alpha * 0.72)))), c, max(2, int(r * 0.58)))
+        if len(self._aura_cache) > 64:
+            self._aura_cache.clear()
+        self._aura_cache[key] = s
+        return s
+
+    def _ensure_map_cache(self, state):
+        smap = state.station_map
+        if smap is None:
+            return
+        uid = id(smap)
+        if self._cached_map_uid == uid and self._baked_world is not None:
+            return
+        self._cached_map_uid = uid
+
+        # 1. Pre-bake ban do tinh theo kich thuoc mo rong tung man (2000x3000 -> 4000x6000)
+        base_world = pygame.Surface((WORLD_W, WORLD_H)).convert()
+        floor_tile = self.sprites.get(f"env_floor_{smap.theme}")
+        wall_tile = self.sprites.get(f"env_wall_{smap.theme}")
+        crate_tile = self.sprites.get("env_obstacle_crate")
+
+        shadow_tile_v = pygame.Surface((TILE_SIZE, 12), pygame.SRCALPHA)
+        shadow_tile_v.fill((3, 6, 14, 115))
+        shadow_tile_h = pygame.Surface((10, TILE_SIZE), pygame.SRCALPHA)
+        shadow_tile_h.fill((3, 6, 14, 85))
+
+        for r in range(MAP_ROWS):
+            wy = r * TILE_SIZE
+            row_data = smap.grid[r]
+            for c in range(MAP_COLS):
+                wx = c * TILE_SIZE
+                ch = row_data[c]
+                if ch == "#":
+                    if wall_tile is not None:
+                        base_world.blit(wall_tile, (wx, wy))
+                    else:
+                        pygame.draw.rect(base_world, (32, 46, 72), (wx, wy, TILE_SIZE, TILE_SIZE))
+                else:
+                    if floor_tile is not None:
+                        base_world.blit(floor_tile, (wx, wy))
+                    else:
+                        pygame.draw.rect(base_world, (16, 26, 44), (wx, wy, TILE_SIZE, TILE_SIZE))
+                    if r > 0 and smap.grid[r - 1][c] == "#":
+                        base_world.blit(shadow_tile_v, (wx, wy))
+                    if c > 0 and smap.grid[r][c - 1] == "#":
+                        base_world.blit(shadow_tile_h, (wx, wy))
+                    if ch == "O" and crate_tile is not None:
+                        base_world.blit(crate_tile, (wx, wy))
+
+        if (smap.world_w, smap.world_h) != (WORLD_W, WORLD_H):
+            world = pygame.transform.scale(base_world, (smap.world_w, smap.world_h)).convert()
+        else:
+            world = base_world
+
+        # Anh sang neon theo tung khu vuc phong
+        light_layer = pygame.Surface((smap.world_w, smap.world_h), pygame.SRCALPHA)
+        for rm in smap.rooms:
+            rx, ry = rm["center"]
+            rcol = rm["color"]
+            rad = 150
+            glow = pygame.Surface((rad * 2, rad * 2), pygame.SRCALPHA)
+            pygame.draw.circle(glow, (*rcol, 24), (rad, rad), rad)
+            pygame.draw.circle(glow, (*rcol, 32), (rad, rad), int(rad * 0.62))
+            pygame.draw.circle(glow, (*rcol, 18), (rad, rad), int(rad * 0.34))
+            light_layer.blit(glow, (rx - rad, ry - rad + 24))
+        world.blit(light_layer, (0, 0))
+        self._baked_world = world
+
+        # 2. Pre-bake Minimap nen tinh (236x162)
+        mm_w, mm_h = 248 - 12, 174 - 12
+        mm_surf = pygame.Surface((mm_w, mm_h)).convert()
+        mm_surf.fill((7, 11, 22))
+        sx = mm_w / float(MAP_COLS)
+        sy = mm_h / float(MAP_ROWS)
+        for r in range(MAP_ROWS):
+            for c in range(MAP_COLS):
+                ch = smap.grid[r][c]
+                if ch != "#":
+                    col = (26, 56, 92) if ch == "." else (76, 98, 126)
+                    pygame.draw.rect(
+                        mm_surf,
+                        col,
+                        (int(c * sx), int(r * sy), max(2, int(math.ceil(sx))), max(2, int(math.ceil(sy)))),
+                    )
+        self._baked_minimap = mm_surf
+
+        # 3. Sinh cac diem khi / tia dien moi truong tram bo hoang (co dinh theo map)
+        rng = random.Random(2158 + smap.id * 97)
+        self._ambient_nodes = []
+        floor_pts = []
+        for r in range(2, MAP_ROWS - 2):
+            for c in range(2, MAP_COLS - 2):
+                if smap.grid[r][c] == "." and (smap.grid[r - 1][c] == "#" or smap.grid[r][c - 1] == "#"):
+                    floor_pts.append((c * TILE_SIZE + TILE_SIZE // 2, r * TILE_SIZE + TILE_SIZE // 2))
+        rng.shuffle(floor_pts)
+        for pt in floor_pts[:10]:
+            self._ambient_nodes.append({
+                "x": pt[0],
+                "y": pt[1],
+                "kind": "spark" if rng.random() < 0.45 else "smoke",
+                "phase": rng.uniform(0, math.tau),
+            })
+        self._ambient_sparks = []
+        self._smoke_puffs = []
+
+    def draw_text(self, text, x, y, color=WHITE, use_font=None):
+        f = use_font or self.font
+        img = f.render(str(text), True, color)
+        self.screen.blit(img, (x, y))
+
+    def draw_text_fit(self, text, x, y, max_w, color=WHITE, use_font=None):
+        f = use_font or self.tiny_font
+        s = str(text)
+        if f.size(s)[0] > max_w:
+            while len(s) > 4 and f.size(s + "...")[0] > max_w:
+                s = s[:-1]
+            s += "..."
+        self.screen.blit(f.render(s, True, color), (x, y))
+
+    def draw_center(self, text, y, color=WHITE, use_font=None, center_x=None):
+        f = use_font or self.big_font
+        cx = WIDTH // 2 if center_x is None else center_x
+        img = f.render(str(text), True, color)
+        self.screen.blit(img, img.get_rect(center=(cx, y)))
+
+    def draw_button(self, rect, text, active=True, hovered=False, accent=CYAN):
+        if not active:
+            fill, border = (24, 28, 42), MUTED
+        elif hovered:
+            fill, border = (28, 60, 112), YELLOW
+        else:
+            fill, border = (16, 30, 58), accent
+        pygame.draw.rect(self.screen, fill, rect, border_radius=10)
+        pygame.draw.rect(self.screen, border, rect, 2, border_radius=10)
+        btn_font = self.font
+        if btn_font.size(text)[0] > rect.width - 18:
+            btn_font = self.small_bold
+        if btn_font.size(text)[0] > rect.width - 12:
+            btn_font = self.tiny_bold
+        img = btn_font.render(text, True, WHITE if active else MUTED)
+        self.screen.blit(img, img.get_rect(center=rect.center))
+
+    def draw_bar(self, x, y, width, height, value, maximum, color, bg_color=(18, 24, 42)):
+        pygame.draw.rect(self.screen, bg_color, (x, y, width, height), border_radius=5)
+        if maximum > 0:
+            ratio = max(0.0, min(1.0, float(value) / float(maximum)))
+            fw = int(width * ratio)
+            if fw > 0:
+                pygame.draw.rect(self.screen, color, (x, y, fw, height), border_radius=5)
+        pygame.draw.rect(self.screen, CYAN, (x, y, width, height), 1, border_radius=5)
+
+    def draw_icon(self, key, center, max_size=36, fallback_color=CYAN):
+        ico = self.sprites.get_icon(key, max_size)
+        if ico is not None:
+            self.screen.blit(ico, ico.get_rect(center=center))
+        else:
+            pygame.draw.circle(self.screen, fallback_color, center, max_size // 2)
+            pygame.draw.circle(self.screen, WHITE, center, max_size // 2, 1)
+
+    def draw_menu_bg(self, state):
+        bg = self.sprites.get_background("bg_home")
+        if bg is not None:
+            self.screen.blit(bg, (0, 0))
+            self.screen.blit(self._dim_menu, (0, 0))
+        else:
+            self.screen.fill(BLACK)
+        for sx, sy, sz in state.stars:
+            pygame.draw.rect(self.screen, (75, 195, 245), (sx % WIDTH, sy % HEIGHT, sz, sz))
+
+    # ====================================================================
+    # 1. KHU VUC GIUA: VE BAN DO TRAM KHONG GIAN THUC TE TRONG PLAY_VIEWPORT
+    # ====================================================================
+    def _draw_ambient_station_fx(self, state, ox, oy, ticks):
+        if state.low_fx_mode:
+            return
+        for node in self._ambient_nodes:
+            nx, ny = node["x"] + ox, node["y"] + oy
+            if not (PLAY_VIEWPORT.left - 60 <= nx <= PLAY_VIEWPORT.right + 60 and -60 <= ny <= HEIGHT + 60):
+                continue
+            if node["kind"] == "smoke":
+                # Khoi nhe bay len tu khe ong hoi
+                for k in range(2):
+                    prog = ((ticks * 0.00055 + node["phase"] + k * 0.5) % 1.0)
+                    sy = ny - int(prog * 28)
+                    sx = nx + int(math.sin(prog * 5.0 + k) * 5)
+                    rad = int(6 + prog * 10)
+                    aura = self._get_aura(rad, (150, 200, 235), int(42 * (1.0 - prog)))
+                    self.screen.blit(aura, aura.get_rect(center=(sx, sy)))
+            else:
+                # Tia lua dien chop nhe tai thiet bi hong
+                cycle = (ticks + int(node["phase"] * 1000)) % 2400
+                if cycle < 150:
+                    j1 = (nx + int(math.sin(ticks * 0.2) * 8), ny - 5)
+                    j2 = (nx + int(math.cos(ticks * 0.35) * 14), ny + int(math.sin(ticks * 0.25) * 9))
+                    pygame.draw.lines(self.screen, CYAN, False, [(nx, ny), j1, j2], 2)
+                    pygame.draw.circle(self.screen, WHITE, (nx, ny), 3)
+
+    def _draw_world_in_viewport(self, state):
+        smap = state.station_map
+        pygame.draw.rect(self.screen, BLACK, PLAY_VIEWPORT)
+        if smap is None:
+            return
+
+        self._ensure_map_cache(state)
+
+        prev_clip = self.screen.get_clip()
+        self.screen.set_clip(PLAY_VIEWPORT)
+
+        cam_x_i = int(state.cam_x)
+        cam_y_i = int(state.cam_y)
+        if getattr(state, "screen_shake_ms", 0) > 0:
+            cam_x_i += random.randint(-7, 7)
+            cam_y_i += random.randint(-7, 7)
+        ox = PLAY_VIEWPORT.x - cam_x_i
+        oy = PLAY_VIEWPORT.y - cam_y_i
+        cam_eff_x = cam_x_i - PLAY_VIEWPORT.x
+        cam_eff_y = cam_y_i - PLAY_VIEWPORT.y
+
+        # 1 blit duy nhat cho toan bo san/tuong/bong do/neon phong da pre-bake!
+        if self._baked_world is not None:
+            cam_rect = pygame.Rect(
+                max(0, min(smap.world_w - PLAY_VIEWPORT.width, cam_x_i)),
+                max(0, min(smap.world_h - PLAY_VIEWPORT.height, cam_y_i)),
+                PLAY_VIEWPORT.width,
+                PLAY_VIEWPORT.height,
+            )
+            self.screen.blit(self._baked_world, PLAY_VIEWPORT.topleft, area=cam_rect)
+
+        # Lop nen Anime 2D Parallax mo nhe tao chieu sau cho tung ban do
+        bg_key = "bg_map6" if smap.id == 6 else f"bg_map{smap.id}"
+        bg_img = self.sprites.get_background(bg_key)
+        if bg_img is not None:
+            bg_img.set_alpha(48)
+            px_off = -int((cam_x_i * 0.15) % 120)
+            self.screen.blit(bg_img, (PLAY_VIEWPORT.x + px_off, PLAY_VIEWPORT.y))
+
+        # Hieu ung Lanh Dia Vo Luong Khong Xu (Man hinh xanh tim + vong nang luong)
+        if getattr(state, "void_domain_ms", 0) > 0:
+            dom = pygame.Surface((PLAY_VIEWPORT.width, PLAY_VIEWPORT.height), pygame.SRCALPHA)
+            dom.fill((58, 22, 118, 92))
+            self.screen.blit(dom, PLAY_VIEWPORT.topleft)
+            d_frames = self.sprites.get_anim_frames("skill_5_domain")
+            if d_frames:
+                df = d_frames[(pygame.time.get_ticks() // 90) % len(d_frames)]
+                self.screen.blit(df, df.get_rect(center=PLAY_VIEWPORT.center))
+            pygame.draw.circle(self.screen, PURPLE, PLAY_VIEWPORT.center, 220 + int(12 * math.sin(pygame.time.get_ticks() * 0.01)), 3)
+            pygame.draw.circle(self.screen, CYAN, PLAY_VIEWPORT.center, 150, 2)
+
+        door_locked_tile = self.sprites.get("env_door_locked")
+        door_open_tile = self.sprites.get("env_door_open")
+        spawn_tile = self.sprites.get("env_spawn_pad")
+        pod_tile = self.sprites.get("env_rescue_pod")
+        term_tile = self.sprites.get("env_terminal_console")
+
+        ticks = pygame.time.get_ticks()
+        pulse = int(4 * math.sin(ticks * 0.008))
+        warn_alpha = int(95 + 75 * math.sin(ticks * 0.009))
+
+        # Ten cac phong trong tram khong gian
+        for rm in smap.rooms:
+            sx, sy = rm["center"][0] + ox, rm["center"][1] + oy
+            if PLAY_VIEWPORT.left - 120 <= sx <= PLAY_VIEWPORT.right + 120 and -40 <= sy <= HEIGHT + 40:
+                self.draw_center(rm["name"], sy, rm["color"], self.tiny_bold, center_x=sx)
+
+        # Diem xuat phat
+        if spawn_tile is not None:
+            sp_x, sp_y = smap.spawn[0] + ox, smap.spawn[1] + oy
+            self.screen.blit(spawn_tile, spawn_tile.get_rect(center=(sp_x, sp_y)))
+
+        # Cua thuong & cua khoa an ninh (kem den canh bao do nhap nhay)
+        for door in smap.doors:
+            tile_img = door_locked_tile if door["locked"] else door_open_tile
+            for c, r in door["tiles"]:
+                dx, dy = c * TILE_SIZE + ox, r * TILE_SIZE + oy
+                if tile_img is not None:
+                    self.screen.blit(tile_img, (dx, dy))
+            dcx, dcy = smap.get_door_center(door)
+            dcx_s, dcy_s = dcx + ox, dcy + oy
+            if door["locked"] and not state.low_fx_mode:
+                warn_glow = self._get_aura(34, RED, warn_alpha)
+                self.screen.blit(warn_glow, warn_glow.get_rect(center=(dcx_s, dcy_s)))
+            lbl = "CỬA KHÓA" if door["locked"] else "CỬA MỞ"
+            self.draw_center(lbl, dcy_s - 26, RED if door["locked"] else GREEN, self.tiny_bold, center_x=dcx_s)
+
+        # Tram sua chua / Khoi phuc dien & lien lac
+        for term in smap.terminals:
+            tx, ty = term["pos"][0] + ox, term["pos"][1] + oy
+            col = GREEN if term["completed"] else PURPLE
+            self.screen.blit(self._shadows["lg"], self._shadows["lg"].get_rect(center=(tx, ty + 22)))
+            if not state.low_fx_mode:
+                t_aura = self._get_aura(36 + pulse // 2, col, 95)
+                self.screen.blit(t_aura, t_aura.get_rect(center=(tx, ty)))
+            pygame.draw.circle(self.screen, col, (tx, ty), 32 + pulse, 2)
+            if term_tile is not None:
+                self.screen.blit(term_tile, term_tile.get_rect(center=(tx, ty)))
+            lbl = f"{term['name']} [XONG]" if term["completed"] else term["name"]
+            self.draw_center(lbl, ty - 38, col, self.tiny_bold, center_x=tx)
+            if not term["completed"] and term["progress_ms"] > 0:
+                self.draw_bar(tx - 46, ty + 32, 92, 10, term["progress_ms"], term["duration_ms"], GOLD)
+
+        # Vat pham nhiem vu tai toa do phong (bong do + nhip nhap nho + quang sang)
+        bob = int(round(math.sin(ticks * 0.006) * 3.0))
+        for wi in state.world_items:
+            if wi["collected"]:
+                continue
+            spec = MISSION_ITEMS[wi["item_id"]]
+            ix, iy = wi["rect"].centerx + ox, wi["rect"].centery + oy
+            if PLAY_VIEWPORT.left - 60 <= ix <= PLAY_VIEWPORT.right + 60 and -60 <= iy <= HEIGHT + 60:
+                self.screen.blit(self._shadows["sm"], self._shadows["sm"].get_rect(center=(ix, iy + 18)))
+                if not state.low_fx_mode:
+                    i_aura = self._get_aura(28 + pulse // 2, spec["color"], 115)
+                    self.screen.blit(i_aura, i_aura.get_rect(center=(ix, iy + bob)))
+                pygame.draw.circle(self.screen, WHITE, (ix, iy + bob), 28 + pulse // 2, 1)
+                pygame.draw.circle(self.screen, spec["color"], (ix, iy + bob), 24 + pulse // 2, 2)
+                self.draw_icon(spec["icon_key"], (ix, iy + bob), max_size=44, fallback_color=spec["color"])
+                self.draw_center(spec["name"], iy - 34 + bob, spec["color"], self.tiny_bold, center_x=ix)
+
+        # Buong giai cuu phi hanh doan + Tia nang luong giai cuu + Thanh tien trinh giai cuu
+        px_scr, py_scr = state.player.centerx + ox, state.player.centery + oy
+        for pod in smap.crew_pods:
+            cid = pod["crew_id"]
+            if pod.get("rescued") or cid in state.map_rescued_crew:
+                continue
+            spec = CREW_SPECS[cid]
+            cx, cy = pod["pos"][0] + ox, pod["pos"][1] + oy
+            is_rescuing = bool(pod.get("rescuing", False))
+            prog_ms = float(pod.get("progress_ms", 0.0))
+            dur_ms = max(1.0, float(pod.get("duration_ms", 1500.0)))
+            pct = int(round((prog_ms / dur_ms) * 100))
+
+            self.screen.blit(self._shadows["lg"], self._shadows["lg"].get_rect(center=(cx, cy + 24)))
+            if not state.low_fx_mode:
+                aura_col = GREEN if is_rescuing else CYAN
+                p_aura = self._get_aura(42 + pulse // 2 if is_rescuing else 38 + pulse // 2, aura_col, 130 if is_rescuing else 105)
+                self.screen.blit(p_aura, p_aura.get_rect(center=(cx, cy)))
+
+            # Tia nang luong holo ket noi giua nhan vat va buong giai cuu khi giu 2 ngon tay trai
+            if is_rescuing:
+                pygame.draw.line(self.screen, (36, 178, 138), (px_scr, py_scr), (cx, cy), 4)
+                pygame.draw.line(self.screen, GREEN, (px_scr, py_scr), (cx, cy), 2)
+                beam_t = (ticks % 420) / 420.0
+                bx_p = int(px_scr + (cx - px_scr) * beam_t)
+                by_p = int(py_scr + (cy - py_scr) * beam_t)
+                pygame.draw.rect(self.screen, WHITE, (bx_p - 3, by_p - 3, 6, 6))
+                d_r = 40 + pulse
+                pygame.draw.polygon(self.screen, GREEN, [(cx, cy - d_r), (cx + d_r, cy), (cx, cy + d_r), (cx - d_r, cy)], 2)
+
+            pygame.draw.circle(self.screen, GREEN if is_rescuing else GOLD, (cx, cy), 34 + pulse, 2)
+            if pod_tile is not None:
+                self.screen.blit(pod_tile, pod_tile.get_rect(center=(cx, cy)))
+            self.draw_icon(spec["icon_key"], (cx, cy), max_size=44, fallback_color=spec["color"])
+
+            if is_rescuing:
+                self.draw_center(f"ĐANG GIẢI CỨU: {pct}%", cy - 42, GREEN, self.tiny_bold, center_x=cx)
+            elif prog_ms > 0:
+                self.draw_center(f"TẠM DỪNG: {pct}% — {spec['name']}", cy - 42, ORANGE, self.tiny_bold, center_x=cx)
+            else:
+                self.draw_center(f"[2 NGÓN TRÁI] CỨU: {spec['name']}", cy - 40, GOLD, self.tiny_bold, center_x=cx)
+
+            if is_rescuing or prog_ms > 0:
+                self.draw_bar(cx - 50, cy + 34, 100, 10, prog_ms, dur_ms, GREEN if is_rescuing else ORANGE, bg_color=(12, 18, 32))
+
+        # Hieu ung moi truong tram bo hoang (khoi & tia dien)
+        self._draw_ambient_station_fx(state, ox, oy, ticks)
+
+        # 3 loai quai vat 3D Sci-Fi voi bong do + quay mat ve phia nguoi choi + quang mat/tan cong
+        for en in state.enemies:
+            ex, ey = en["rect"].centerx + ox, en["rect"].centery + oy
+            if PLAY_VIEWPORT.left - 80 <= ex <= PLAY_VIEWPORT.right + 80 and -80 <= ey <= HEIGHT + 80:
+                mtype = en["type"]
+                sh_key = "lg" if mtype == "alien_tank" else "md"
+                self.screen.blit(self._shadows[sh_key], self._shadows[sh_key].get_rect(center=(ex, ey + en["rect"].height // 2 - 2)))
+
+                mode = "hit" if en["hit_flash_ms"] > 0 else ("attack" if en["attack_anim_ms"] > 0 else "move")
+                if en["attack_anim_ms"] > 0 and not state.low_fx_mode:
+                    atk_aura = self._get_aura(36 if mtype == "alien_tank" else 28, en["color"], 115)
+                    self.screen.blit(atk_aura, atk_aura.get_rect(center=(ex, ey)))
+
+                frames = self.sprites.get_anim_frames(f"st_{mtype}_{mode}")
+                if frames:
+                    img = frames[int(en["anim_ms"] // 100) % len(frames)]
+                    if en.get("facing_left", False):
+                        img = pygame.transform.flip(img, True, False)
+                    if en.get("white_flash_ms", 0) > 0:
+                        f_img = img.copy()
+                        f_img.fill((110, 185, 215, 0), special_flags=pygame.BLEND_RGB_ADD)
+                        self.screen.blit(f_img, f_img.get_rect(center=(ex, ey)))
+                    else:
+                        self.screen.blit(img, img.get_rect(center=(ex, ey)))
+                else:
+                    self.draw_icon(f"st_{mtype}", (ex, ey), max_size=54, fallback_color=en["color"])
+
+                bw = max(46, en["rect"].width)
+                bx = ex - bw // 2
+                by = ey - en["rect"].height // 2 - 15
+                ratio = max(0.0, en["hp"] / max(1.0, en["max_hp"]))
+                bcol = GREEN if ratio > 0.5 else (YELLOW if ratio > 0.25 else RED)
+                pygame.draw.rect(self.screen, (24, 16, 30), (bx, by, bw, 6), border_radius=3)
+                if ratio > 0:
+                    pygame.draw.rect(self.screen, bcol, (bx, by, int(bw * ratio), 6), border_radius=3)
+                pygame.draw.rect(self.screen, WHITE, (bx, by, bw, 6), 1, border_radius=3)
+
+        # Dong doi phi hanh doan di theo ho tro (bong do + vong dinh vi)
+        for ally in state.allies:
+            spec = CREW_SPECS[ally["crew_id"]]
+            ax, ay = ally["rect"].centerx + ox, ally["rect"].centery + oy
+            self.screen.blit(self._shadows["sm"], self._shadows["sm"].get_rect(center=(ax, ay + 18)))
+            pygame.draw.circle(self.screen, spec["color"], (ax, ay + 14), 16, 2)
+            self.draw_icon(spec["icon_key"], (ax, ay - 2), max_size=46, fallback_color=spec["color"])
+            self.draw_center(spec["name"].split()[0], ay - 30, spec["color"], self.tiny_bold, center_x=ax)
+
+        # Nhan vat chinh Alien Hunter (bong do + quang giap + tia ngam + nhat vat pham)
+        px, py = state.player.centerx + ox, state.player.centery + oy
+        self.screen.blit(self._shadows["md"], self._shadows["md"].get_rect(center=(px, py + 22)))
+        if not state.low_fx_mode:
+            p_glow = self._get_aura(28, CYAN, 75)
+            self.screen.blit(p_glow, p_glow.get_rect(center=(px, py + 4)))
+
+        if state.pickup_aura_ms > 0:
+            p_ratio = state.pickup_aura_ms / 460.0
+            pygame.draw.circle(self.screen, GOLD, (px, py), int(24 + (1.0 - p_ratio) * 26), 2)
+
+        # Tia ngam huong ban mo nhe
+        fx_dir, fy_dir = state.player_facing
+        aim_x = px + int(fx_dir * 40)
+        aim_y = py + int(fy_dir * 40)
+        pygame.draw.line(self.screen, (56, 232, 255), (px + int(fx_dir * 16), py + int(fy_dir * 16)), (aim_x, aim_y), 1)
+        pygame.draw.circle(self.screen, CYAN, (aim_x, aim_y), 2)
+
+        if state.player_invuln_ms == 0 or (ticks // 65) % 2 == 0:
+            pframe = state.player_anim.get_frame() if state.player_anim is not None else self.sprites.get("alien_hunter")
+            if pframe is not None:
+                if state.player_anim is not None and state.player_anim.current_state in ("shoot", "idle", "hit") and fx_dir < -0.15:
+                    pframe = pygame.transform.flip(pframe, True, False)
+                self.screen.blit(pframe, pframe.get_rect(center=(px, py)))
+            else:
+                pygame.draw.circle(self.screen, CYAN, (px, py), 18)
+
+        # Mui ten radar phan tich cua SCIENTIST
+        if "scientist" in state.rescued_crew:
+            target_pt = self._get_scientist_radar_target(state)
+            if target_pt is not None:
+                dx = target_pt[0] - state.player.centerx
+                dy = target_pt[1] - state.player.centery
+                if math.hypot(dx, dy) > 60:
+                    ang = math.atan2(dy, dx)
+                    rx = px + int(math.cos(ang) * 42)
+                    ry = py + int(math.sin(ang) * 42)
+                    tip = (px + int(math.cos(ang) * 56), py + int(math.sin(ang) * 56))
+                    pygame.draw.line(self.screen, CYAN, (rx, ry), tip, 3)
+                    pygame.draw.circle(self.screen, GOLD, tip, 4)
+
+        # 3. Ve Boss (Man 1-5 & Hinh nom Man 6) + Vung nguy hiem + Ban sao Boss
+        for hz in getattr(state, "boss_hazards", []):
+            hx, hy = int(hz["x"] + ox), int(hz["y"] + oy)
+            if hz["kind"] == "black_hole":
+                pygame.draw.circle(self.screen, (18, 8, 36), (hx, hy), 46)
+                pygame.draw.circle(self.screen, PURPLE, (hx, hy), 66 + int(8 * math.sin(ticks * 0.02)), 3)
+                pygame.draw.circle(self.screen, CYAN, (hx, hy), 32, 2)
+            else:
+                col_h = RED if hz["kind"] in ("void_collapse", "shadow_blast") else ORANGE
+                pygame.draw.circle(self.screen, col_h, (hx, hy), int(hz["radius"]), 2)
+                pygame.draw.circle(self.screen, YELLOW, (hx, hy), max(8, int(hz["radius"] * min(1.0, hz["elapsed_ms"] / max(1, hz["delay_ms"])))), 2)
+
+        for sc in getattr(state, "boss_clones", []):
+            sx_c, sy_c = int(sc["x"] + ox), int(sc["y"] + oy)
+            self.draw_icon("boss_shadow_overlord", (sx_c, sy_c), max_size=110, fallback_color=PURPLE)
+            pygame.draw.circle(self.screen, PURPLE, (sx_c, sy_c), 56, 2)
+
+        boss = getattr(state, "active_boss", None)
+        if boss is not None and boss["hp"] > 0:
+            bx_s, by_s = int(boss["rect"].centerx + ox), int(boss["rect"].centery + oy)
+            self.screen.blit(self._shadows["lg"], self._shadows["lg"].get_rect(center=(bx_s, by_s + boss["rect"].height // 2 - 4)))
+            b_frames = self.sprites.get_anim_frames(f"boss_{boss['id']}_idle")
+            if b_frames:
+                bimg = b_frames[int(boss["anim_ms"] // 110) % len(b_frames)]
+                self.screen.blit(bimg, bimg.get_rect(center=(bx_s, by_s)))
+            else:
+                self.draw_icon(f"boss_{boss['sprite_prefix']}", (bx_s, by_s), max_size=boss["rect"].width, fallback_color=boss["color"])
+            if boss.get("frozen_ms", 0) > 0:
+                pygame.draw.circle(self.screen, PURPLE, (bx_s, by_s), 92, 3)
+                self.draw_center("BỊ KHỐNG CHẾ (VÔ LƯỢNG KHÔNG XỨ)", by_s - boss["rect"].height // 2 - 36, CYAN, self.tiny_bold, center_x=bx_s)
+            self.draw_bar(bx_s - 80, by_s - boss["rect"].height // 2 - 18, 160, 10, boss["hp"], boss["max_hp"], boss["color"])
+            self.draw_center(f"{boss['name']} (GĐ {boss['phase']}/{boss['total_phases']})", by_s - boss["rect"].height // 2 - 26, GOLD, self.tiny_bold, center_x=bx_s)
+
+        # 4. Ve 3 Phan Than Dang Nguoi (Ky nang 4) & Ten lua truy duoi (Ky nang 3)
+        c_frames = self.sprites.get_anim_frames("hunter_clones")
+        for cl in getattr(state, "human_clones", []):
+            cx_s, cy_s = int(cl["x"] + ox), int(cl["y"] + oy)
+            self.screen.blit(self._shadows["sm"], self._shadows["sm"].get_rect(center=(cx_s, cy_s + 20)))
+            if c_frames:
+                cimg = c_frames[(ticks // 100 + cl["idx"]) % len(c_frames)]
+                self.screen.blit(cimg, cimg.get_rect(center=(cx_s, cy_s)))
+            else:
+                self.draw_icon(f"clone_{cl['idx']}", (cx_s, cy_s), max_size=64, fallback_color=CYAN)
+            self.draw_center(f"PHÂN THÂN {cl['idx']}", cy_s - 36, CYAN, self.hud_tiny_bold, center_x=cx_s)
+
+        ms_img = self.sprites.get("missile_sprite")
+        for ms in getattr(state, "homing_missiles", []):
+            mx_s, my_s = int(ms["x"] + ox), int(ms["y"] + oy)
+            if len(ms["trail"]) >= 2:
+                pts = [(int(tx + ox), int(ty + oy)) for tx, ty in ms["trail"]]
+                pygame.draw.lines(self.screen, ORANGE, False, pts, 3)
+            if ms_img is not None:
+                ang_deg = math.degrees(math.atan2(-ms["vy"], ms["vx"]))
+                rot = pygame.transform.rotate(ms_img, ang_deg)
+                self.screen.blit(rot, rot.get_rect(center=(mx_s, my_s)))
+            else:
+                pygame.draw.circle(self.screen, ORANGE, (mx_s, my_s), 7)
+
+        # 5. Khien Nang Luong luc giac (Ky nang 2) quanh nhan vat
+        if getattr(state, "shield_timer_ms", 0) > 0:
+            sh_frames = self.sprites.get_anim_frames("skill_2_shield")
+            if sh_frames:
+                sf = sh_frames[(ticks // 95) % len(sh_frames)]
+                self.screen.blit(sf, sf.get_rect(center=(px, py)))
+            else:
+                pygame.draw.circle(self.screen, CYAN, (px, py), 46, 2)
+
+        # 6. Ve Buff ngau nhien (Man 1-5, KHONG co o Man 6)
+        for wb in getattr(state, "world_buffs", []):
+            bspec = BUFF_SPECS[wb["kind"]]
+            bx_w, by_w = int(wb["rect"].centerx + ox), int(wb["rect"].centery + oy)
+            bframes = self.sprites.get_anim_frames(f"buff_{wb['kind']}_anim")
+            if bframes:
+                bimg = bframes[(ticks // 95) % len(bframes)]
+                self.screen.blit(bimg, bimg.get_rect(center=(bx_w, by_w)))
+            else:
+                self.draw_icon(bspec["icon_key"], (bx_w, by_w), max_size=40, fallback_color=bspec["color"])
+            self.draw_center(bspec["name"], by_w - 30, bspec["color"], self.hud_tiny_bold, center_x=bx_w)
+
+        # Dan Plasma, Muzzle Flash, Tia dien & Tan bien nang luong
+        state.bullet_mgr.draw(self.screen, state, self.sprites, cam_eff_x, cam_eff_y)
+        state.effects.draw(self.screen, self.sprites, cam_eff_x, cam_eff_y)
+        for p in state.particles:
+            pygame.draw.rect(self.screen, p["color"], (int(p["x"] + ox), int(p["y"] + oy), p["size"], p["size"]))
+        for ft in state.floating_texts:
+            self.draw_center(ft["text"], int(ft["y"] + oy), ft["color"], self.small_bold, center_x=int(ft["x"] + ox))
+
+        # Hieu ung canh bao vien do nhap nhay khi HP thap (<= 35% HP)
+        if state.player_hp > 0 and state.player_hp <= int(state.player_max_hp * 0.35):
+            vig_alpha = int(115 + 100 * math.sin(ticks * 0.011))
+            self._low_hp_vignette.set_alpha(max(40, min(230, vig_alpha)))
+            self.screen.blit(self._low_hp_vignette, PLAY_VIEWPORT.topleft)
+
+        self.screen.set_clip(prev_clip)
+
+    @staticmethod
+    def _get_scientist_radar_target(state):
+        smap = state.station_map
+        if smap is None:
+            return None
+        for wi in state.world_items:
+            if not wi["collected"]:
+                return wi["rect"].center
+        for term in smap.terminals:
+            if not term["completed"]:
+                return term["pos"]
+        for pod in smap.crew_pods:
+            if pod["crew_id"] not in state.map_rescued_crew:
+                return pod["pos"]
+        if state.enemies:
+            return state.enemies[0]["rect"].center
+        return None
+
+    # ====================================================================
+    # 2. SIDEBAR BEN TRAI: MINIMAP THOI GIAN THUC + CHU THICH + MEDIAPIPE
+    # ====================================================================
+    def _draw_minimap(self, state, rect):
+        smap = state.station_map
+        if smap is None:
+            return
+        pygame.draw.rect(self.screen, (7, 11, 22), rect, border_radius=8)
+        pygame.draw.rect(self.screen, CYAN, rect, 2, border_radius=8)
+
+        pad = 6
+        inner_w = rect.width - pad * 2
+        inner_h = rect.height - pad * 2
+        sx = inner_w / float(MAP_COLS)
+        sy = inner_h / float(MAP_ROWS)
+        ox, oy = rect.x + pad, rect.y + pad
+
+        # Toan bo bo cuc ban do thuc te (da pre-bake thanh 1 surface)
+        if self._baked_minimap is not None:
+            self.screen.blit(self._baked_minimap, (ox, oy))
+
+        # Cua khoa (do + gach cheo X) va cua da mo (xanh la sang) bang ky hieu khac nhau
+        for door in smap.doors:
+            for c, r in door["tiles"]:
+                dx = ox + int(c * sx)
+                dy = oy + int(r * sy)
+                dw = max(4, int(math.ceil(sx)))
+                dh = max(4, int(math.ceil(sy)))
+                if door["locked"]:
+                    pygame.draw.rect(self.screen, RED, (dx, dy, dw, dh))
+                    pygame.draw.line(self.screen, WHITE, (dx, dy), (dx + dw, dy + dh), 1)
+                    pygame.draw.line(self.screen, WHITE, (dx + dw, dy), (dx, dy + dh), 1)
+                else:
+                    pygame.draw.rect(self.screen, GREEN, (dx, dy, dw, dh), 2)
+
+        ww = float(getattr(smap, "world_w", WORLD_W))
+        wh = float(getattr(smap, "world_h", WORLD_H))
+
+        # Tram sua chua
+        for term in smap.terminals:
+            tx = ox + int((term["pos"][0] / ww) * inner_w)
+            ty = oy + int((term["pos"][1] / wh) * inner_h)
+            pygame.draw.rect(self.screen, GREEN if term["completed"] else PURPLE, (tx - 4, ty - 4, 8, 8))
+
+        # Vi tri vat pham (hinh thoi sang)
+        for wi in state.world_items:
+            if not wi["collected"]:
+                mx = ox + int((wi["rect"].centerx / ww) * inner_w)
+                my = oy + int((wi["rect"].centery / wh) * inner_h)
+                col = MISSION_ITEMS[wi["item_id"]]["color"]
+                pygame.draw.polygon(self.screen, col, [(mx, my - 4), (mx + 4, my), (mx, my + 4), (mx - 4, my)])
+
+        # Vi tri phi hanh doan can giai cuu (vong vang ruc)
+        for pod in smap.crew_pods:
+            if pod["crew_id"] not in state.map_rescued_crew:
+                px = ox + int((pod["pos"][0] / ww) * inner_w)
+                py = oy + int((pod["pos"][1] / wh) * inner_h)
+                pygame.draw.circle(self.screen, GOLD, (px, py), 5)
+                pygame.draw.circle(self.screen, WHITE, (px, py), 2)
+
+        # Vi tri quai vat (cham do)
+        for en in state.enemies:
+            ex = ox + int((en["rect"].centerx / ww) * inner_w)
+            ey = oy + int((en["rect"].centery / wh) * inner_h)
+            pygame.draw.circle(self.screen, RED, (ex, ey), 3)
+
+        # Vi tri Boss (cham tim lon)
+        boss = getattr(state, "active_boss", None)
+        if boss is not None and boss["hp"] > 0:
+            bx = ox + int((boss["rect"].centerx / ww) * inner_w)
+            by = oy + int((boss["rect"].centery / wh) * inner_h)
+            pygame.draw.circle(self.screen, PURPLE, (bx, by), 6)
+            pygame.draw.circle(self.screen, WHITE, (bx, by), 2)
+
+        # Vi tri nguoi choi thoi gian thuc (vong cyan + loi trang)
+        ppx = ox + int((state.player.centerx / ww) * inner_w)
+        ppy = oy + int((state.player.centery / wh) * inner_h)
+        pygame.draw.circle(self.screen, CYAN, (ppx, ppy), 6, 2)
+        pygame.draw.circle(self.screen, WHITE, (ppx, ppy), 3)
+
+    def _draw_left_sidebar(self, state, mp):
+        pygame.draw.rect(self.screen, BLACK, LEFT_PANEL_RECT)
+        pygame.draw.line(self.screen, CYAN, (LEFT_PANEL_RECT.right - 1, 0), (LEFT_PANEL_RECT.right - 1, HEIGHT), 2)
+
+        smap = state.station_map
+        self.draw_text("BẢN ĐỒ TRẠM (MINIMAP)", 14, 12, CYAN, self.small_bold)
+        self.draw_text_fit(f"{smap.code}: {smap.name}", 14, 32, 248, BLUE, self.tiny_bold)
+
+        # Minimap lon ro net (ty le dung 32x22)
+        mm_rect = pygame.Rect(14, 54, 248, 174)
+        self._draw_minimap(state, mm_rect)
+
+        # Chu thich ky hieu Minimap
+        ly = 238
+        self.draw_text("CHÚ THÍCH BẢN ĐỒ:", 14, ly, CYAN, self.tiny_bold)
+        ly += 20
+        legend = [
+            ("Người chơi", WHITE, "player"),
+            ("Quái vật", RED, "dot"),
+            ("Vật phẩm", CYAN, "diamond"),
+            ("Phi hành đoàn", GOLD, "crew"),
+            ("Cửa khóa [X]", RED, "door_lock"),
+            ("Cửa đã mở", GREEN, "door_open"),
+        ]
+        for idx, (lbl, col, shape) in enumerate(legend):
+            lx = 16 + (idx % 2) * 126
+            ry = ly + (idx // 2) * 22
+            if shape == "player":
+                pygame.draw.circle(self.screen, CYAN, (lx + 6, ry + 7), 5, 2)
+                pygame.draw.circle(self.screen, WHITE, (lx + 6, ry + 7), 2)
+            elif shape == "dot":
+                pygame.draw.circle(self.screen, col, (lx + 6, ry + 7), 4)
+            elif shape == "diamond":
+                pygame.draw.polygon(self.screen, col, [(lx + 6, ry + 2), (lx + 11, ry + 7), (lx + 6, ry + 12), (lx + 1, ry + 7)])
+            elif shape == "crew":
+                pygame.draw.circle(self.screen, GOLD, (lx + 6, ry + 7), 5)
+            elif shape == "door_lock":
+                pygame.draw.rect(self.screen, RED, (lx + 1, ry + 2, 10, 10))
+                pygame.draw.line(self.screen, WHITE, (lx + 1, ry + 2), (lx + 11, ry + 12), 1)
+            else:
+                pygame.draw.rect(self.screen, GREEN, (lx + 1, ry + 2, 10, 10), 2)
+            self.draw_text(lbl, lx + 18, ry, WHITE, self.tiny_font)
+
+        # Khung trang thai dieu khien MediaPipe 2 tay doc lap
+        ctrl_box = pygame.Rect(14, 336, 248, 298)
+        pygame.draw.rect(self.screen, PANEL, ctrl_box, border_radius=10)
+        pygame.draw.rect(self.screen, BLUE, ctrl_box, 1, border_radius=10)
+        cy = ctrl_box.y + 10
+        self.draw_text("ĐIỀU KHIỂN MEDIAPIPE", ctrl_box.x + 10, cy, CYAN, self.small_bold)
+        cy += 22
+        l_st = state.leftHandState or {}
+        r_st = state.rightHandState or {}
+        l_det = bool(l_st.get("detected", False))
+        r_det = bool(r_st.get("detected", False))
+        self.draw_text(
+            f"TAY TRÁI: {'DETECTED' if l_det else 'NOT DETECTED'}",
+            ctrl_box.x + 10,
+            cy,
+            GREEN if l_det else MUTED,
+            self.hud_tiny_bold,
+        )
+        cy += 15
+        self.draw_text_fit(state.left_hand_status, ctrl_box.x + 12, cy, 224, CYAN if l_det else MUTED, self.hud_tiny_bold)
+        cy += 20
+        self.draw_text(
+            f"TAY PHẢI: {'DETECTED' if r_det else 'NOT DETECTED'}",
+            ctrl_box.x + 10,
+            cy,
+            GREEN if r_det else MUTED,
+            self.hud_tiny_bold,
+        )
+        cy += 15
+        r_col = GREEN if state.auto_attack_firing else (BLUE if r_det else MUTED)
+        self.draw_text_fit(state.right_hand_status, ctrl_box.x + 12, cy, 224, r_col, self.hud_tiny_bold)
+        cy += 20
+        pygame.draw.line(self.screen, (36, 62, 100), (ctrl_box.x + 10, cy), (ctrl_box.right - 10, cy), 1)
+        cy += 8
+
+        guide_lines = [
+            ("• Trái 1 ngón:", "Di chuyển nhân vật", CYAN),
+            ("• Trái 2 ngón:", "Giải cứu đồng đội", GREEN),
+            ("• Trái 5 ngón:", "Thu thập vật phẩm", GOLD),
+            ("• Phải 5 ngón:", "Bắn quái vật", GREEN),
+            ("• Phải ≠5 ngón:", "Ngừng bắn ngay", ORANGE),
+            ("• Phím E / R:", "Tương tác / Chơi lại", WHITE),
+            ("• WASD / SPC:", "Dự phòng bàn phím", MUTED),
+            ("• Phím V / P:", "Đổi góc cam / Dừng", MUTED),
+        ]
+        for k_lbl, v_lbl, col in guide_lines:
+            self.draw_text(k_lbl, ctrl_box.x + 10, cy, col, self.hud_tiny_bold)
+            self.draw_text_fit(v_lbl, ctrl_box.x + 114, cy, 126, WHITE if col != MUTED else MUTED, self.hud_tiny)
+            cy += 20
+
+        # Nut mo Scanner AI & dung Medkit
+        scan_lbl = "SCANNER AI [O]: BẬT" if state.scanner_open else "MỞ SCANNER AI [O]"
+        self.draw_button(HUD_SCANNER_BUTTON, scan_lbl, hovered=HUD_SCANNER_BUTTON.collidepoint(mp), accent=PURPLE)
+        mk_cnt = state.inventory.get("medical_kit", 0)
+        self.draw_button(
+            HUD_MEDKIT_BUTTON,
+            f"DÙNG MEDKIT ({mk_cnt}) [M]",
+            active=mk_cnt > 0 and state.player_hp < state.player_max_hp,
+            hovered=HUD_MEDKIT_BUTTON.collidepoint(mp),
+            accent=GREEN,
+        )
+
+    # ====================================================================
+    # 3. SIDEBAR BEN PHAI (BANG DEN): NHIEM VU + THANH TIEN TRINH + VAT PHAM MAN + PHI HANH DOAN
+    # ====================================================================
+    def _draw_right_sidebar(self, state):
+        pygame.draw.rect(self.screen, BLACK, RIGHT_PANEL_RECT)
+        pygame.draw.line(self.screen, CYAN, (RIGHT_PANEL_RECT.left, 0), (RIGHT_PANEL_RECT.left, HEIGHT), 2)
+
+        rx = RIGHT_PANEL_RECT.x + 12
+        max_w = RIGHT_PANEL_RECT.width - 24
+        smap = state.station_map
+        rows, progress_ratio = state.get_mission_checklist()
+        pct = int(round(progress_ratio * 100))
+        done_steps = sum(r["cur"] for r in rows)
+        total_steps = max(1, sum(r["req"] for r in rows))
+
+        self.draw_text("BẢNG NHIỆM VỤ", rx, 12, CYAN, self.small_bold)
+        self.draw_text_fit(f"{smap.code}: {smap.vn_name}", rx, 32, max_w, BLUE, self.tiny_bold)
+
+        # Thanh tien trinh nhiem vu phan doan Pixel Art ro rang
+        self.draw_text(f"TIẾN TRÌNH NHIỆM VỤ: {pct}% ({done_steps}/{total_steps})", rx, 54, GREEN if pct >= 100 else GOLD, self.tiny_bold)
+        bar_rect = pygame.Rect(rx, 72, max_w, 16)
+        pygame.draw.rect(self.screen, (14, 20, 34), bar_rect, border_radius=4)
+        fw = int((max_w - 4) * max(0.0, min(1.0, progress_ratio)))
+        if fw > 0:
+            pygame.draw.rect(self.screen, GREEN if pct >= 100 else CYAN, (rx + 2, 74, fw, 12), border_radius=3)
+        for seg_x in range(rx + 25, rx + max_w - 10, 25):
+            pygame.draw.line(self.screen, (8, 12, 22), (seg_x, 73), (seg_x, 87), 1)
+        pygame.draw.rect(self.screen, GREEN if pct >= 100 else CYAN, bar_rect, 1, border_radius=4)
+
+        # Danh sach muc tieu nhiem vu (quai, vat pham, sua chua, giai cuu)
+        y = 96
+        box_m = pygame.Rect(rx, y, max_w, 142)
+        pygame.draw.rect(self.screen, PANEL, box_m, border_radius=8)
+        pygame.draw.rect(self.screen, BLUE, box_m, 1, border_radius=8)
+        my = box_m.y + 8
+        for r in rows:
+            mark = "[OK]" if r["done"] else "[..]"
+            col = GREEN if r["done"] else WHITE
+            self.draw_text_fit(f"{mark} {r['label']} ({r['cur']}/{r['req']})", box_m.x + 8, my, max_w - 16, col, self.tiny_bold if r["done"] else self.tiny_font)
+            my += 21
+
+        # Danh sach vat pham nhiem vu RIENG cua man choi hien tai (ten, vi tri phong, da nhat / can tim)
+        y = box_m.bottom + 12
+        req_items_map = smap.objectives.get("items", {})
+        rem_on_map = sum(1 for wi in state.world_items if not wi["collected"] and wi["item_id"] in req_items_map)
+        self.draw_text(f"VẬT PHẨM NHIỆM VỤ MÀN {smap.id} (Còn: {rem_on_map})", rx, y, CYAN, self.tiny_bold)
+        y += 18
+        box_i = pygame.Rect(rx, y, max_w, 194)
+        pygame.draw.rect(self.screen, PANEL, box_i, border_radius=8)
+        pygame.draw.rect(self.screen, PURPLE, box_i, 1, border_radius=8)
+        iy = box_i.y + 8
+
+        # Anh xa vi tri phong xuat hien vat pham tren ban do hien tai
+        room_by_item = {}
+        for it in smap.initial_items:
+            room_by_item.setdefault(it["item_id"], it["room"])
+
+        for item_id, req in req_items_map.items():
+            spec = MISSION_ITEMS[item_id]
+            cur = min(req, state.get_item_progress_count(item_id))
+            done_it = cur >= req
+            room_lbl = room_by_item.get(item_id, "Trạm không gian")
+            self.draw_icon(spec["icon_key"], (box_i.x + 20, iy + 18), max_size=28, fallback_color=spec["color"])
+            self.draw_text_fit(spec["name"], box_i.x + 40, iy + 1, 148, GREEN if done_it else spec["color"], self.tiny_bold)
+            self.draw_text(f"{cur}/{req}", box_i.right - 32, iy + 1, GREEN if done_it else GOLD, self.tiny_bold)
+            self.draw_text_fit(f"Vị trí: {room_lbl}", box_i.x + 40, iy + 17, max_w - 50, MUTED if done_it else WHITE, self.hud_tiny)
+            self.draw_bar(box_i.x + 40, iy + 33, max_w - 50, 6, cur, req, GREEN if done_it else spec["color"])
+            iy += 48
+
+        pygame.draw.line(self.screen, (36, 52, 86), (box_i.x + 8, iy + 2), (box_i.right - 8, iy + 2), 1)
+        iy += 10
+        mk_spec = MISSION_ITEMS["medical_kit"]
+        mk_qty = state.inventory.get("medical_kit", 0)
+        mk_map_left = sum(1 for wi in state.world_items if not wi["collected"] and wi["item_id"] == "medical_kit")
+        self.draw_icon(mk_spec["icon_key"], (box_i.x + 20, iy + 14), max_size=24, fallback_color=RED)
+        self.draw_text_fit(f"MEDICAL KIT (Kho: {mk_qty})", box_i.x + 40, iy + 2, max_w - 48, RED if mk_qty > 0 else MUTED, self.tiny_bold)
+        self.draw_text_fit(
+            f"Bản đồ còn: {mk_map_left} • Phím [M] hồi HP",
+            box_i.x + 40,
+            iy + 18,
+            max_w - 48,
+            WHITE if mk_map_left > 0 else MUTED,
+            self.hud_tiny,
+        )
+        iy += 40
+        self.draw_text_fit("Tay trái 5 ngón gần vật phẩm để thu thập", box_i.x + 10, min(box_i.bottom - 18, iy + 2), max_w - 20, GOLD, self.hud_tiny_bold)
+
+        # Danh sach 4 phi hanh doan & trang thai giai cuu
+        y = box_i.bottom + 12
+        pod_crews_here = {cp["crew_id"]: cp for cp in smap.crew_pods}
+        self.draw_text(f"PHI HÀNH ĐOÀN ({len(state.map_rescued_crew)}/{len(pod_crews_here)} màn này)", rx, y, GOLD, self.tiny_bold)
+        y += 18
+        box_c = pygame.Rect(rx, y, max_w, HEIGHT - y - 12)
+        pygame.draw.rect(self.screen, PANEL, box_c, border_radius=8)
+        pygame.draw.rect(self.screen, GOLD, box_c, 1, border_radius=8)
+
+        cy = box_c.y + 8
+        row_h = max(42, (box_c.height - 12) // 4)
+        for cid in CREW_ORDER:
+            spec = CREW_SPECS[cid]
+            in_this_map = cid in pod_crews_here
+            rescued_here = cid in state.map_rescued_crew
+            active_ally = any(a["crew_id"] == cid for a in state.allies)
+            self.draw_icon(spec["icon_key"], (box_c.x + 22, cy + 17), max_size=32, fallback_color=spec["color"])
+            self.draw_text_fit(
+                spec["name"],
+                box_c.x + 46,
+                cy + 1,
+                max_w - 54,
+                spec["color"] if (rescued_here or active_ally) else (GOLD if in_this_map else MUTED),
+                self.tiny_bold,
+            )
+            if in_this_map and not rescued_here:
+                pod_obj = pod_crews_here[cid]
+                p_pct = int(round((float(pod_obj.get("progress_ms", 0.0)) / max(1.0, float(pod_obj.get("duration_ms", 1500.0)))) * 100))
+                if pod_obj.get("rescuing"):
+                    st_t = f"ĐANG CỨU {p_pct}% • 2 ngón trái"
+                    st_c = GREEN
+                elif p_pct > 0:
+                    st_t = f"TẠM DỪNG {p_pct}% • {pod_obj['room']}"
+                    st_c = ORANGE
+                else:
+                    st_t = f"CẦN CỨU • {pod_obj['room']}"
+                    st_c = GOLD
+            elif rescued_here or active_ally:
+                if cid == "security_officer":
+                    st_t = "ĐÃ CỨU • Đang bắn hỗ trợ"
+                elif cid == "medical_officer":
+                    max_h = EASY_MODE_CONFIG["medic_ally_max_heals"]
+                    st_t = f"ĐÃ CỨU • Hồi HP ({state.medic_heals_left}/{max_h})"
+                elif cid == "engineer":
+                    st_t = "ĐÃ CỨU • Sửa nhanh 2x"
+                else:
+                    st_t = "ĐÃ CỨU • Radar dẫn đường"
+                st_c = GREEN
+            else:
+                st_t = f"CHƯA CỨU • Map {spec['home_map']}"
+                st_c = MUTED
+            self.draw_text_fit(st_t, box_c.x + 46, cy + 18, max_w - 54, st_c, self.hud_tiny)
+            cy += row_h
+
+    def _get_webcam_glow(self, w, h):
+        key = (w, h)
+        g = self._webcam_glow_cache.get(key)
+        if g is not None:
+            return g
+        pad = 10
+        s = pygame.Surface((w + pad * 2, h + pad * 2), pygame.SRCALPHA)
+        for i in range(5):
+            a = 18 + i * 10
+            pygame.draw.rect(
+                s,
+                (56, 232, 255, a),
+                (pad - (5 - i) * 2, pad - (5 - i) * 2, w + (5 - i) * 4, h + (5 - i) * 4),
+                2,
+                border_radius=12,
+            )
+        self._webcam_glow_cache[key] = s
+        return s
+
+    def _draw_webcam_preview(self, card, state, hand_ctrl):
+        if card is None:
+            return
+        tel = state.hand_telemetry or {}
+        cam_ok = bool(tel.get("camera_ok", getattr(hand_ctrl, "camera_ok", False)))
+        cam_status = str(tel.get("camera_status", getattr(hand_ctrl, "camera_status", "offline")))
+        cam_fps = float(tel.get("camera_fps", getattr(hand_ctrl, "camera_fps", 0.0)))
+        mp_fps = float(tel.get("mediapipe_fps", getattr(hand_ctrl, "mediapipe_fps", 0.0)))
+        infer_ms = float(tel.get("infer_ms", getattr(hand_ctrl, "infer_ms", 0.0)))
+        boosted = bool(tel.get("brightness_boosted", getattr(hand_ctrl, "brightness_boosted", False)))
+
+        left_st = tel.get("leftHandState") or state.leftHandState or {}
+        right_st = tel.get("rightHandState") or state.rightHandState or {}
+
+        left_found = bool(left_st.get("detected", tel.get("left_found", getattr(hand_ctrl, "left_found", False))))
+        left_fingers = int(left_st.get("finger_count", tel.get("left_fingers", getattr(hand_ctrl, "left_fingers", 0))))
+        left_gest_lbl = str(left_st.get("gesture_label", "Không thấy tay" if not left_found else "Đang nhận diện"))
+        left_act_lbl = str(left_st.get("action_label", "Chờ tay trái" if not left_found else "Chờ lệnh"))
+        left_act_on = bool(left_st.get("action_active", False))
+        left_id = left_st.get("track_id") or "--"
+
+        right_found = bool(right_st.get("detected", tel.get("right_found", getattr(hand_ctrl, "right_found", False))))
+        right_fingers = int(right_st.get("finger_count", tel.get("right_fingers", getattr(hand_ctrl, "right_fingers", 0))))
+        right_gest_lbl = str(right_st.get("gesture_label", "Không thấy tay" if not right_found else "Đang nhận diện"))
+        right_fire = bool(right_st.get("action_active", tel.get("right_fire", getattr(hand_ctrl, "right_firing", False))))
+        right_act_lbl = str(right_st.get("action_label", "NGỪNG BẮN" if not right_found else "NGỪNG BẮN"))
+        right_id = right_st.get("track_id") or "--"
+
+        tracking_active = left_found or right_found
+
+        glow_surf = self._get_webcam_glow(card.width, card.height)
+        self.screen.blit(glow_surf, (card.x - 10, card.y - 10))
+
+        pygame.draw.rect(self.screen, (8, 15, 30), card, border_radius=10)
+        bcol = CYAN if cam_ok else (YELLOW if cam_status == "connecting" else ORANGE)
+        pygame.draw.rect(self.screen, bcol, card, 2, border_radius=10)
+
+        # Header trang thai CAMERA & FPS + nut doi goc [V] (gon gang, khong che khuat gameplay)
+        led_col = GREEN if cam_ok else (YELLOW if cam_status == "connecting" else RED)
+        pygame.draw.circle(self.screen, led_col, (card.x + 10, card.y + 11), 4)
+        cam_lbl = "CAM ONLINE" if cam_ok else ("CONNECTING" if cam_status == "connecting" else "CAM OFFLINE")
+        self.draw_text(cam_lbl, card.x + 18, card.y + 4, led_col, self.hud_tiny_bold)
+
+        fps_lbl = f"{cam_fps:.0f}/{mp_fps:.0f}fps • {infer_ms:.0f}ms"
+        self.draw_text(fps_lbl, card.x + 108, card.y + 4, CYAN, self.hud_tiny)
+        self.draw_text("[V] Góc", card.right - 54, card.y + 4, MUTED, self.hud_tiny_bold)
+
+        # Khung anh webcam gon (160x120 ben trai)
+        video_rect = pygame.Rect(card.x + 6, card.y + 22, WEBCAM_SIZE[0], WEBCAM_SIZE[1])
+        surf = getattr(hand_ctrl, "webcam_surface", None)
+        if (cam_ok or tracking_active) and surf is not None:
+            if surf.get_size() != WEBCAM_SIZE:
+                surf = pygame.transform.scale(surf, WEBCAM_SIZE)
+            self.screen.blit(surf, video_rect.topleft)
+            if not tracking_active:
+                hint_rect = pygame.Rect(video_rect.x + 6, video_rect.bottom - 18, video_rect.width - 12, 15)
+                pygame.draw.rect(self.screen, (6, 14, 28), hint_rect, border_radius=4)
+                pygame.draw.rect(self.screen, CYAN, hint_rect, 1, border_radius=4)
+                self.draw_center("Đưa 2 tay vào cam", hint_rect.centery, CYAN, self.hud_tiny, center_x=hint_rect.centerx)
+        else:
+            pygame.draw.rect(self.screen, (10, 16, 30), video_rect)
+            msg = "Đang mở cam..." if cam_ok or cam_status == "connecting" else "Không thấy webcam"
+            self.draw_center(msg, video_rect.centery - 8, CYAN if cam_ok else ORANGE, self.hud_tiny_bold, center_x=video_rect.centerx)
+            self.draw_center("WASD + SPACE + E", video_rect.centery + 9, MUTED, self.hud_tiny, center_x=video_rect.centerx)
+        pygame.draw.rect(self.screen, bcol, video_rect, 1)
+
+        # Bang theo doi hai tay doc lap gon ben phai khung anh: TAY TRAI & TAY PHAI
+        panel_x = video_rect.right + 6
+        panel_w = card.right - panel_x - 6
+
+        # 1. LEFT HAND
+        l_box = pygame.Rect(panel_x, video_rect.y, panel_w, 58)
+        pygame.draw.rect(self.screen, (12, 24, 46) if left_found else (9, 13, 24), l_box, border_radius=6)
+        pygame.draw.rect(self.screen, CYAN if left_found else (48, 62, 88), l_box, 1, border_radius=6)
+        self.draw_text("TAY TRÁI:", l_box.x + 6, l_box.y + 3, CYAN if left_found else MUTED, self.hud_tiny_bold)
+        self.draw_text("OK" if left_found else "OFF", l_box.right - 30, l_box.y + 3, GREEN if left_found else RED, self.hud_tiny_bold)
+        self.draw_text_fit(
+            f"{left_fingers}F • {left_gest_lbl}",
+            l_box.x + 6,
+            l_box.y + 21,
+            l_box.width - 12,
+            YELLOW if left_found else MUTED,
+            self.hud_tiny,
+        )
+        self.draw_text_fit(
+            left_act_lbl,
+            l_box.x + 6,
+            l_box.y + 39,
+            l_box.width - 12,
+            GREEN if left_act_on else (CYAN if left_found else MUTED),
+            self.hud_tiny_bold,
+        )
+
+        # 2. RIGHT HAND
+        r_box = pygame.Rect(panel_x, video_rect.y + 62, panel_w, 58)
+        pygame.draw.rect(
+            self.screen,
+            (12, 30, 38) if right_fire else ((12, 22, 44) if right_found else (9, 13, 24)),
+            r_box,
+            border_radius=6,
+        )
+        pygame.draw.rect(
+            self.screen,
+            GREEN if right_fire else (BLUE if right_found else (48, 62, 88)),
+            r_box,
+            1,
+            border_radius=6,
+        )
+        self.draw_text("TAY PHẢI:", r_box.x + 6, r_box.y + 3, GREEN if right_fire else (BLUE if right_found else MUTED), self.hud_tiny_bold)
+        self.draw_text("OK" if right_found else "OFF", r_box.right - 30, r_box.y + 3, GREEN if right_found else RED, self.hud_tiny_bold)
+        self.draw_text_fit(
+            f"{right_fingers}F • {right_gest_lbl}",
+            r_box.x + 6,
+            r_box.y + 21,
+            r_box.width - 12,
+            YELLOW if right_found else MUTED,
+            self.hud_tiny,
+        )
+        self.draw_text_fit(
+            right_act_lbl,
+            r_box.x + 6,
+            r_box.y + 39,
+            r_box.width - 12,
+            GREEN if right_fire else (ORANGE if right_found else MUTED),
+            self.hud_tiny_bold,
+        )
+
+        # Dong trang thai duoi cung
+        light_txt = "+Sáng" if boosted else "Sáng OK"
+        self.draw_text_fit(
+            f"Trái: 1F đi / 2F cứu / 5F nhặt • Phải: 5F bắn ({light_txt})",
+            card.x + 8,
+            video_rect.bottom + 2,
+            card.width - 16,
+            MUTED,
+            self.hud_tiny,
+        )
+
+        # Cac goc bracket Sci-Fi phat sang
+        for bx, by, sx, sy in (
+            (card.left + 2, card.top + 2, 1, 1),
+            (card.right - 3, card.top + 2, -1, 1),
+            (card.left + 2, card.bottom - 3, 1, -1),
+            (card.right - 3, card.bottom - 3, -1, -1),
+        ):
+            pygame.draw.line(self.screen, WHITE, (bx, by), (bx + sx * 9, by), 2)
+            pygame.draw.line(self.screen, WHITE, (bx, by), (bx, by + sy * 9), 2)
+
+    def draw_playing(self, state, hand_ctrl, mouse_pos=None):
+        mp = mouse_pos or (-1, -1)
+
+        # 1. Khu vuc giua: Gameplay ban do thuc te (khong bi bang che)
+        self._draw_world_in_viewport(state)
+
+        # 2. Thanh chien dau gon tren mep tren khu vuc gameplay (HP + Quai + Ten khu vuc)
+        bar_x = PLAY_VIEWPORT.x + 10
+        bar_y = 8
+        self.screen.blit(self._top_combat_bar, (bar_x, bar_y))
+        self.draw_icon("hud_hp", (bar_x + 20, bar_y + 21), max_size=18, fallback_color=RED)
+        self.draw_text("HP", bar_x + 34, bar_y + 13, WHITE, self.small_bold)
+        hp_col = GREEN if state.player_hp > 35 else RED
+        self.draw_bar(bar_x + 58, bar_y + 13, 146, 16, state.player_hp, state.player_max_hp, hp_col)
+        self.draw_text(f"{int(state.player_hp)}/{int(state.player_max_hp)}", bar_x + 210, bar_y + 13, WHITE, self.small_bold)
+
+        smap = state.station_map
+        self.draw_center(f"{smap.code} – {smap.name} [EASY]", bar_y + 21, CYAN, self.tiny_bold, center_x=PLAY_VIEWPORT.centerx + 46)
+        kills_now = sum(state.map_kills_by_type.values())
+        rem_total = len(state.enemies) + len(state.pending_monster_spawns)
+        self.draw_text(
+            f"QUÁI DIỆT: {kills_now} | CÒN: {rem_total}",
+            PLAY_VIEWPORT.right - 188,
+            bar_y + 14,
+            ORANGE,
+            self.tiny_bold,
+        )
+
+        # 3. Hai sidebar Ben Trai (Minimap) & Ben Phai (Nhiem vu)
+        self._draw_left_sidebar(state, mp)
+        self._draw_right_sidebar(state)
+
+        # 4. Webcam gon o goc duoi ben phai KHU VUC GAMEPLAY
+        if not state.scanner_open:
+            cam_rect = state.get_webcam_rect()
+            if cam_rect is not None:
+                self._draw_webcam_preview(cam_rect, state, hand_ctrl)
+
+        # 5. Banner thong bao & Goi y tuong tac (nam gon trong khu vuc gameplay)
+        if state.banner_timer > 0 and state.banner_text:
+            max_bw = PLAY_VIEWPORT.width - 40
+            btxt = state.banner_text
+            if self.small_bold.size(btxt)[0] > max_bw - 24:
+                while len(btxt) > 12 and self.small_bold.size(btxt + "...")[0] > max_bw - 24:
+                    btxt = btxt[:-1]
+                btxt += "..."
+            bw = min(max_bw, max(280, self.small_bold.size(btxt)[0] + 28))
+            bx = PLAY_VIEWPORT.centerx - bw // 2
+            box = pygame.Rect(bx, 58, bw, 32)
+            pygame.draw.rect(self.screen, (10, 18, 36), box, border_radius=8)
+            pygame.draw.rect(self.screen, state.banner_color, box, 2, border_radius=8)
+            self.draw_center(btxt, box.centery, state.banner_color, self.small_bold, center_x=box.centerx)
+
+        if state.nearby_prompt and not state.scanner_open:
+            if state.webcam_corner == "hidden":
+                max_pw = PLAY_VIEWPORT.width - 28
+                px_box = PLAY_VIEWPORT.x + 14
+            else:
+                max_pw = PLAY_VIEWPORT.width - WEBCAM_CARD_SIZE[0] - 32
+                px_box = (PLAY_VIEWPORT.right - min(max_pw, max(240, self.tiny_bold.size(state.nearby_prompt)[0] + 24)) - 12) if state.webcam_corner == "play_bottom_left" else (PLAY_VIEWPORT.x + 12)
+            pw = min(max_pw, max(240, self.tiny_bold.size(state.nearby_prompt)[0] + 24))
+            pbox = pygame.Rect(px_box, PLAY_VIEWPORT.bottom - 44, pw, 30)
+            pygame.draw.rect(self.screen, (12, 24, 48), pbox, border_radius=8)
+            pygame.draw.rect(self.screen, GOLD, pbox, 2, border_radius=8)
+            self.draw_text_fit(state.nearby_prompt, pbox.x + 12, pbox.y + 7, pbox.width - 24, GOLD, self.tiny_bold)
+
+        # 7. Thanh 5 Ky Nang & Hoi chieu + Trang thai Buff + Phong Huan Luyen (Man 6) + Cutscene Ket Lieu Boss
+        self._draw_skill_bar(state, now=pygame.time.get_ticks())
+        self._draw_active_buffs_hud(state)
+        if smap.id == 6:
+            self._draw_training_hud(state, mp)
+        if getattr(state, "finisher_cutscene", None) is not None:
+            self._draw_finisher_overlay(state)
+
+        # 8. Modal AI Scanner khi mo
+        if state.scanner_open:
+            self._draw_scanner_overlay(state, hand_ctrl, mp)
+
+    def _draw_skill_bar(self, state, now):
+        sk_x0 = PLAY_VIEWPORT.x + 14
+        sk_y = PLAY_VIEWPORT.bottom - 62
+        for sid in range(1, 6):
+            cfg = SKILL_CONFIG[sid]
+            box = pygame.Rect(sk_x0 + (sid - 1) * 86, sk_y, 78, 52)
+            rem_ms = max(0, state.skill_cooldowns.get(sid, 0) - now)
+            ready = rem_ms == 0
+            pygame.draw.rect(self.screen, (14, 24, 46) if ready else (10, 14, 26), box, border_radius=8)
+            pygame.draw.rect(self.screen, CYAN if ready else MUTED, box, 2 if ready else 1, border_radius=8)
+            self.draw_icon(f"skill_icon_{sid}", (box.x + 22, box.centery), max_size=32, fallback_color=CYAN)
+            self.draw_text(f"[{sid}]", box.x + 42, box.y + 6, GOLD, self.hud_tiny_bold)
+            if ready:
+                self.draw_text("SẴN", box.x + 42, box.y + 26, GREEN, self.hud_tiny_bold)
+            else:
+                self.draw_text(f"{(rem_ms + 999) // 1000}s", box.x + 42, box.y + 26, ORANGE, self.hud_tiny_bold)
+
+    def _draw_active_buffs_hud(self, state):
+        bx = PLAY_VIEWPORT.x + 14
+        by = 56
+        for attr, lbl, col in (
+            ("buff_damage_ms", "ATK +50%", RED),
+            ("buff_shield_ms", "DEF -50%", BLUE),
+            ("buff_speed_ms", "SPD +40%", YELLOW),
+        ):
+            rem = getattr(state, attr, 0)
+            if rem > 0:
+                pill = pygame.Rect(bx, by, 108, 22)
+                pygame.draw.rect(self.screen, (14, 22, 42), pill, border_radius=6)
+                pygame.draw.rect(self.screen, col, pill, 1, border_radius=6)
+                self.draw_center(f"{lbl} ({(rem + 999)//1000}s)", pill.centery, col, self.hud_tiny_bold, center_x=pill.centerx)
+                bx += 114
+
+    def _draw_training_hud(self, state, mp):
+        self.draw_button(TRAIN_RESET_HP_BUTTON, "ĐẶT LẠI HP [R]", hovered=TRAIN_RESET_HP_BUTTON.collidepoint(mp), accent=GREEN)
+        self.draw_button(TRAIN_RESET_CD_BUTTON, "ĐẶT LẠI HỒI CHIÊU", hovered=TRAIN_RESET_CD_BUTTON.collidepoint(mp), accent=CYAN)
+        seal_box = pygame.Rect(PLAY_VIEWPORT.right - 252, 58, 240, 82)
+        pygame.draw.rect(self.screen, (10, 18, 36), seal_box, border_radius=10)
+        pygame.draw.rect(self.screen, PURPLE, seal_box, 2, border_radius=10)
+        self.draw_text("KIỂM TRA THỦ ẤN MEDIAPIPE", seal_box.x + 10, seal_box.y + 8, GOLD, self.hud_tiny_bold)
+        c_prog = int(round(state.last_seal_debug.get("clone", 0.0) * 100))
+        v_prog = int(round(state.last_seal_debug.get("void", 0.0) * 100))
+        self.draw_text(f"Ấn Phân Thân (0.7s): {c_prog}%", seal_box.x + 10, seal_box.y + 30, CYAN, self.hud_tiny)
+        self.draw_text(f"Ấn Vô Lượng (0.8s): {v_prog}%", seal_box.x + 10, seal_box.y + 52, PURPLE, self.hud_tiny)
+
+    def _draw_finisher_overlay(self, state):
+        fc = state.finisher_cutscene
+        if not fc:
+            return
+        st = fc["stage"]
+        bid = fc["boss_id"]
+        overlay = pygame.Surface((PLAY_VIEWPORT.width, PLAY_VIEWPORT.height), pygame.SRCALPHA)
+        overlay.fill((28, 12, 58, 145) if bid == "void_emperor" else (12, 16, 40, 130))
+        self.screen.blit(overlay, PLAY_VIEWPORT.topleft)
+
+        cx, cy = PLAY_VIEWPORT.centerx, PLAY_VIEWPORT.centery
+        if st == 0:
+            # Hop thoai Boss (Buoc 4 quy trinh ket lieu)
+            dbox = pygame.Rect(PLAY_VIEWPORT.x + 60, PLAY_VIEWPORT.bottom - 140, PLAY_VIEWPORT.width - 120, 96)
+            pygame.draw.rect(self.screen, (14, 12, 32), dbox, border_radius=12)
+            pygame.draw.rect(self.screen, PURPLE, dbox, 2, border_radius=12)
+            self.draw_text("LỜI CUỐI CỦA BOSS:", dbox.x + 18, dbox.y + 12, RED, self.small_bold)
+            self.draw_text(f'"{fc["last_words"]}"', dbox.x + 18, dbox.y + 44, GOLD, self.font)
+        elif st == 1:
+            # Hop thoai Nhan vat chinh (Buoc 5 quy trinh ket lieu)
+            dbox = pygame.Rect(PLAY_VIEWPORT.x + 60, PLAY_VIEWPORT.bottom - 140, PLAY_VIEWPORT.width - 120, 96)
+            pygame.draw.rect(self.screen, (10, 22, 46), dbox, border_radius=12)
+            pygame.draw.rect(self.screen, CYAN, dbox, 2, border_radius=12)
+            self.draw_text("ALIEN HUNTER:", dbox.x + 18, dbox.y + 12, CYAN, self.small_bold)
+            self.draw_text(f'"{fc.get("hunter_line", "Kết thúc rồi!")}"', dbox.x + 18, dbox.y + 44, WHITE, self.font)
+        elif st == 2:
+            if bid == "shadow_overlord":
+                self.draw_center("3 PHÂN THÂN THIÊN LÔI & SẤM SÉT XANH!", cy - 110, CYAN, self.font, center_x=cx)
+                for idx, dx in enumerate((-110, 0, 110), start=1):
+                    self.draw_icon(f"clone_{idx}", (cx + dx, cy), max_size=92, fallback_color=CYAN)
+                    pygame.draw.line(self.screen, CYAN, (cx + dx, cy), (cx, cy - 20), 4)
+            elif bid == "void_emperor":
+                self.draw_center("KHAI TRIỂN: VÔ LƯỢNG KHÔNG XỨ!", cy - 110, PURPLE, self.font, center_x=cx)
+                pygame.draw.circle(self.screen, PURPLE, (cx, cy), 140, 4)
+                pygame.draw.circle(self.screen, CYAN, (cx, cy), 95, 2)
+            else:
+                self.draw_center("ĐÒN KẾT LIỄU!", cy - 90, GOLD, self.font, center_x=cx)
+                pygame.draw.circle(self.screen, CYAN, (cx, cy), 80, 4)
+        else:
+            self.draw_center("BOSS ĐÃ BỊ TIÊU DIỆT!", cy - 20, GREEN, self.big_font, center_x=cx)
+            self.draw_center("HOÀN THÀNH CHIẾN DỊCH!" if bid == "void_emperor" else "CHIẾN THẮNG!", cy + 32, GOLD, self.font, center_x=cx)
+
+    def _draw_scanner_overlay(self, state, hand_ctrl, mp):
+        self.screen.blit(self._dim_full, (0, 0))
+
+        modal = pygame.Rect(WIDTH // 2 - 470, 82, 940, 560)
+        pygame.draw.rect(self.screen, (12, 20, 40), modal, border_radius=16)
+        pygame.draw.rect(self.screen, CYAN, modal, 3, border_radius=16)
+
+        self.draw_center("CHẾ ĐỘ AI SCANNER — NHẬN DIỆN VẬT PHẨM NHIỆM VỤ", modal.y + 30, CYAN, self.font)
+        self.draw_center(
+            "Đưa đồ vật thật vào trước camera -> Kiểm tra kết quả AI -> Nhấn XÁC NHẬN THU THẬP [ENTER]",
+            modal.y + 58,
+            MUTED,
+            self.tiny_font,
+        )
+
+        cam_box = pygame.Rect(modal.x + 32, modal.y + 88, 360, 270)
+        surf = getattr(hand_ctrl, "webcam_large_surface", None)
+        if hand_ctrl.camera_ok and surf is not None:
+            self.screen.blit(surf, cam_box.topleft)
+        else:
+            pygame.draw.rect(self.screen, (16, 22, 38), cam_box)
+            self.draw_center("KHÔNG KẾT NỐI ĐƯỢC CAMERA!", cam_box.centery - 12, RED, self.small_bold, center_x=cam_box.centerx)
+            self.draw_center("Không tự cấp vật phẩm khi không có camera.", cam_box.centery + 14, ORANGE, self.tiny_font, center_x=cam_box.centerx)
+        pygame.draw.rect(self.screen, PURPLE, cam_box, 2)
+
+        info_box = pygame.Rect(cam_box.right + 24, cam_box.y, modal.right - cam_box.right - 56, 270)
+        pygame.draw.rect(self.screen, (16, 26, 50), info_box, border_radius=12)
+        pygame.draw.rect(self.screen, BLUE, info_box, 2, border_radius=12)
+
+        summary = state.scanner_summary or {}
+        ready = bool(summary.get("ready", False))
+        cand = summary.get("candidate_item")
+        cd_ms = int(summary.get("candidate_cooldown_ms", 0))
+
+        self.draw_text("KẾT QUẢ NHẬN DIỆN AI (EfficientDet-Lite0):", info_box.x + 14, info_box.y + 12, CYAN, self.tiny_bold)
+        if not ready:
+            self.draw_text("LỖI: Chưa nạp được mô hình AI!", info_box.x + 14, info_box.y + 44, RED, self.small_bold)
+            self.draw_text_fit(summary.get("error_reason", ""), info_box.x + 14, info_box.y + 72, info_box.width - 28, ORANGE, self.tiny_font)
+        elif cand is not None and cand.get("mission_item"):
+            spec = MISSION_ITEMS[cand["mission_item"]]
+            self.draw_icon(spec["icon_key"], (info_box.x + 56, info_box.y + 92), max_size=70, fallback_color=spec["color"])
+            self.draw_text(spec["name"], info_box.x + 106, info_box.y + 52, spec["color"], self.font)
+            self.draw_text(spec["vn_name"], info_box.x + 106, info_box.y + 78, WHITE, self.small_bold)
+            self.draw_text(f"Lớp AI: {cand['label']}  |  Độ tin cậy: {int(cand['score'] * 100)}%", info_box.x + 106, info_box.y + 102, GREEN, self.tiny_bold)
+            self.draw_text_fit(f"Công dụng: {spec['usage']}", info_box.x + 14, info_box.y + 148, info_box.width - 28, CYAN, self.tiny_font)
+            cur_qty = state.inventory.get(cand["mission_item"], 0)
+            self.draw_text(f"Số lượng trong kho hiện tại: {cur_qty}", info_box.x + 14, info_box.y + 170, GOLD, self.tiny_bold)
+            if cd_ms > 0:
+                sec = max(1, (cd_ms + 999) // 1000)
+                self.draw_text(f"Đang chờ chống cộng lặp: {sec}s", info_box.x + 14, info_box.y + 196, ORANGE, self.tiny_bold)
+            else:
+                self.draw_text("HỢP LỆ! Nhấn XÁC NHẬN THU THẬP [ENTER] để cộng vào kho.", info_box.x + 14, info_box.y + 196, GREEN, self.tiny_bold)
+        else:
+            self.draw_text("CHƯA NHẬN DIỆN ĐƯỢC VẬT PHẨM HỢP LỆ", info_box.x + 14, info_box.y + 56, ORANGE, self.small_bold)
+            self.draw_text_fit(summary.get("status_text", "Đưa vật thể vào khung hình camera..."), info_box.x + 14, info_box.y + 88, info_box.width - 28, WHITE, self.tiny_font)
+            self.draw_text("Hệ thống chỉ chấp nhận các lớp COCO được hỗ trợ", info_box.x + 14, info_box.y + 118, MUTED, self.tiny_font)
+            self.draw_text(
+                f"với độ tin cậy >= {int(EASY_MODE_CONFIG['scanner_score_threshold'] * 100)}% — Nhấn THỬ QUÉT LẠI [R] để thử lại.",
+                info_box.x + 14,
+                info_box.y + 138,
+                CYAN,
+                self.tiny_font,
+            )
+
+        if state.scanner_feedback_timer > 0 and state.scanner_feedback:
+            self.draw_text_fit(state.scanner_feedback, info_box.x + 14, info_box.bottom - 30, info_box.width - 28, state.scanner_feedback_color, self.tiny_bold)
+
+        hint_y = cam_box.bottom + 18
+        self.draw_text("GỢI Ý ĐỒ VẬT THẬT CHO CÁC VẬT PHẨM NHIỆM VỤ (COCO):", modal.x + 32, hint_y, GOLD, self.tiny_bold)
+        hy = hint_y + 22
+        req_items = list(state.station_map.objectives.get("items", {}).keys()) + ["medical_kit"]
+        seen = []
+        for k in req_items:
+            if k not in seen:
+                seen.append(k)
+        for item_id in seen[:4]:
+            spec = MISSION_ITEMS[item_id]
+            cur = state.get_item_progress_count(item_id)
+            req = state.station_map.objectives.get("items", {}).get(item_id, 0)
+            req_s = f" ({cur}/{req})" if req > 0 else f" (Kho: {cur})"
+            self.draw_text_fit(f"• {spec['name']}{req_s}: {spec['scan_hint']}", modal.x + 36, hy, 560, WHITE, self.tiny_font)
+            hy += 20
+
+        can_confirm = bool(ready and cand is not None and cand.get("mission_item") and cd_ms == 0)
+        self.draw_button(SCANNER_CONFIRM_BUTTON, "XÁC NHẬN THU THẬP [ENTER]", active=can_confirm, hovered=SCANNER_CONFIRM_BUTTON.collidepoint(mp), accent=GREEN)
+        self.draw_button(SCANNER_RETRY_BUTTON, "THỬ QUÉT LẠI [R]", hovered=SCANNER_RETRY_BUTTON.collidepoint(mp), accent=CYAN)
+        self.draw_button(SCANNER_CLOSE_BUTTON, "ĐÓNG [ESC]", hovered=SCANNER_CLOSE_BUTTON.collidepoint(mp), accent=ORANGE)
+
+    # ====================================================================
+    # 4. CAC MAN HINH CHINH (HOME, MAP SELECT, CREW, MISSION COMPLETED, VICTORY, GAME OVER)
+    # ====================================================================
+    def draw_home(self, state, mouse_pos=None):
+        mp = mouse_pos or (-1, -1)
+        self.draw_center("KẺ SĂN ALIEN", 64, CYAN, self.title_font)
+        self.draw_center("CHIẾN ĐẤU • SINH TỒN • VƯỢT GIỚI HẠN (6 MÀN)", 108, PURPLE, self.font)
+
+        # Dai bieu tuong nhan vat chinh, 5 ky nang & 2 Boss moi
+        self.draw_icon("boss_shadow_overlord", (WIDTH // 2 - 360, 210), max_size=120)
+        self.draw_icon("alien_hunter", (WIDTH // 2 - 200, 210), max_size=120)
+        for sid in range(1, 6):
+            self.draw_icon(f"skill_icon_{sid}", (WIDTH // 2 - 105 + (sid - 1) * 52, 210), max_size=44)
+        self.draw_icon("boss_void_emperor", (WIDTH // 2 + 280, 210), max_size=126)
+
+        self.draw_button(HOME_PLAY_BUTTON, f"BẮT ĐẦU (MÀN {min(state.unlocked_map, state.selected_map)})", hovered=HOME_PLAY_BUTTON.collidepoint(mp), accent=CYAN)
+        self.draw_button(HOME_STAGE_BUTTON, "CHỌN MÀN (6 MÀN)", hovered=HOME_STAGE_BUTTON.collidepoint(mp), accent=BLUE)
+        p_active = state.play_mode == "player"
+        self.draw_button(HOME_MODE_PLAYER_BTN, f"NGƯỜI CHƠI {'[ĐANG CHỌN]' if p_active else ''}", hovered=HOME_MODE_PLAYER_BTN.collidepoint(mp), accent=GREEN if p_active else MUTED)
+        self.draw_button(HOME_MODE_AI_BTN, f"AI TỰ CHƠI {'[ĐANG CHỌN]' if not p_active else ''}", hovered=HOME_MODE_AI_BTN.collidepoint(mp), accent=PURPLE if not p_active else MUTED)
+        self.draw_button(HOME_INTRO_BUTTON, "HƯỚNG DẪN", hovered=HOME_INTRO_BUTTON.collidepoint(mp), accent=CYAN)
+        self.draw_button(HOME_SETTINGS_BUTTON, "CÀI ĐẶT", hovered=HOME_SETTINGS_BUTTON.collidepoint(mp), accent=BLUE)
+        self.draw_button(HOME_ACHIEVEMENTS_BUTTON, "THÀNH TÍCH", hovered=HOME_ACHIEVEMENTS_BUTTON.collidepoint(mp), accent=GOLD)
+        self.draw_button(HOME_CREW_BUTTON, f"PHI HÀNH ĐOÀN ({len(state.rescued_crew)}/4)", hovered=HOME_CREW_BUTTON.collidepoint(mp), accent=GOLD)
+        self.draw_button(HOME_EXIT_BUTTON, "THOÁT", hovered=HOME_EXIT_BUTTON.collidepoint(mp), accent=RED)
+
+        self.draw_text(f"MÀN MỞ KHÓA: {state.unlocked_map}/6", 24, 18, CYAN, self.small_bold)
+        self.draw_text(f"CHẾ ĐỘ: {'NGƯỜI CHƠI' if p_active else 'AI TỰ CHƠI'}", 24, 42, GREEN if p_active else PURPLE, self.small_bold)
+        self.draw_text(f"QUÁI DIỆT: {state.total_kills}", 24, 66, WHITE, self.tiny_font)
+        self.draw_text("ENTER: Bắt đầu | F11: Toàn màn hình | ESC: Thoát", 24, HEIGHT - 28, MUTED, self.tiny_font)
+        if state.banner_timer > 0 and state.banner_text:
+            self.draw_center(state.banner_text, HEIGHT - 64, state.banner_color, self.small_bold)
+
+    def draw_map_select(self, state, mouse_pos=None):
+        mp = mouse_pos or (-1, -1)
+        self.draw_center("CHỌN MÀN CHƠI (6 KHU VỰC)", 68, CYAN, self.big_font)
+        self.draw_center("Màn 1-3: Trạm Không Gian • Màn 4: Hắc Ảnh (30k HP) • Màn 5: Vương Chủ (50k HP) • Màn 6: Huấn Luyện", 114, MUTED, self.small_font)
+
+        icons = {1: "st_alien_grunt", 2: "st_alien_runner", 3: "st_alien_tank", 4: "boss_shadow_overlord", 5: "boss_void_emperor", 6: "alien_hunter"}
+        for mid in (1, 2, 3, 4, 5, 6):
+            rect = MAP_BUTTONS[mid]
+            meta = MAP_META[mid]
+            unlocked = True
+            completed = mid in state.completed_maps
+            hov = rect.collidepoint(mp) and unlocked
+
+            fill = (24, 42, 78) if hov else ((14, 24, 46) if unlocked else (14, 16, 28))
+            border = YELLOW if hov else (GREEN if completed else (meta["accent"] if unlocked else (58, 66, 92)))
+            pygame.draw.rect(self.screen, fill, rect, border_radius=14)
+            pygame.draw.rect(self.screen, border, rect, 3 if unlocked else 2, border_radius=14)
+
+            self.draw_center(f"MÀN {mid}", rect.y + 24, WHITE if unlocked else MUTED, self.font, center_x=rect.centerx)
+            self.draw_center(meta["vn_name"], rect.y + 50, meta["accent"] if unlocked else MUTED, self.small_bold, center_x=rect.centerx)
+            self.draw_icon(icons[mid], (rect.centerx, rect.y + 114), max_size=82, fallback_color=meta["accent"])
+            self.draw_center(meta["summary"], rect.y + 174, CYAN if unlocked else MUTED, self.tiny_font, center_x=rect.centerx)
+
+            st_txt = "[HOÀN THÀNH] CHƠI LẠI" if completed else ("SẴN SÀNG" if unlocked else f"KHÓA (QUA MÀN {mid - 1})")
+            st_col = GREEN if completed else (GOLD if unlocked else RED)
+            self.draw_center(st_txt, rect.bottom - 24, st_col, self.small_bold, center_x=rect.centerx)
+
+        self.draw_button(BACK_BUTTON, "QUAY LẠI", hovered=BACK_BUTTON.collidepoint(mp))
+        if state.banner_timer > 0 and state.banner_text:
+            self.draw_center(state.banner_text, HEIGHT - 54, state.banner_color, self.small_bold)
+
+    def draw_settings(self, state, mouse_pos=None):
+        mp = mouse_pos or (-1, -1)
+        self.draw_center("CÀI ĐẶT HỆ THỐNG", 90, CYAN, self.big_font)
+        if state.audio is not None:
+            m_txt = "ÂM THANH: TẮT" if state.audio.muted else f"ÂM THANH: {int(round(state.audio.volume * 100))}%"
+            self.draw_button(AUDIO_MUTE_BUTTON, m_txt, hovered=AUDIO_MUTE_BUTTON.collidepoint(mp))
+            self.draw_button(AUDIO_VOL_DOWN_BUTTON, "-", hovered=AUDIO_VOL_DOWN_BUTTON.collidepoint(mp))
+            self.draw_button(AUDIO_VOL_UP_BUTTON, "+", hovered=AUDIO_VOL_UP_BUTTON.collidepoint(mp))
+        self.draw_button(LOW_FX_BUTTON, "GIẢM HIỆU ỨNG [F9]: BẬT" if state.low_fx_mode else "GIẢM HIỆU ỨNG [F9]: TẮT", hovered=LOW_FX_BUTTON.collidepoint(mp), accent=PURPLE)
+        self.draw_center("Nhấn [F11] để bật/tắt Toàn màn hình • [V] để đổi góc Webcam • [F9] để tối ưu FPS", 320, WHITE, self.font)
+        self.draw_button(BACK_BUTTON, "QUAY LẠI", hovered=BACK_BUTTON.collidepoint(mp))
+
+    def draw_achievements(self, state, mouse_pos=None):
+        mp = mouse_pos or (-1, -1)
+        self.draw_center("THÀNH TÍCH CHIẾN DỊCH", 84, GOLD, self.big_font)
+        self.draw_center(f"Tổng quái tiêu diệt: {state.total_kills}  |  Màn hoàn thành: {len(state.completed_maps)}/5  |  Phi hành đoàn: {len(state.rescued_crew)}/4", 142, CYAN, self.font)
+        y = 200
+        for mid in range(1, 6):
+            rec = state.level_records.get(mid, {})
+            done = mid in state.completed_maps
+            txt = f"MÀN {mid} ({MAP_META[mid]['vn_name']}): {'HOÀN THÀNH' if done else 'CHƯA HOÀN THÀNH'} — Quái: {rec.get('kills', 0)}"
+            self.draw_center(txt, y, GREEN if done else MUTED, self.small_bold)
+            y += 46
+        self.draw_button(BACK_BUTTON, "QUAY LẠI", hovered=BACK_BUTTON.collidepoint(mp))
+
+    def draw_crew_status(self, state, mouse_pos=None):
+        mp = mouse_pos or (-1, -1)
+        self.draw_center("PHI HÀNH ĐOÀN & KHO VẬT PHẨM NHIỆM VỤ", 64, CYAN, self.big_font)
+
+        self.draw_text("ĐỘI PHI HÀNH ĐOÀN HỖ TRỢ (LƯU QUA CÁC MÀN):", 74, 114, GOLD, self.small_bold)
+        cw = 292
+        for i, cid in enumerate(CREW_ORDER):
+            spec = CREW_SPECS[cid]
+            rescued = cid in state.rescued_crew
+            card = pygame.Rect(74 + i * (cw + 14), 144, cw, 224)
+            pygame.draw.rect(self.screen, (14, 24, 48) if rescued else (14, 16, 30), card, border_radius=12)
+            pygame.draw.rect(self.screen, GOLD if rescued else (60, 68, 92), card, 2, border_radius=12)
+            self.draw_icon(spec["icon_key"], (card.centerx, card.y + 62), max_size=90, fallback_color=spec["color"])
+            self.draw_center(spec["name"], card.y + 122, spec["color"] if rescued else MUTED, self.small_bold, center_x=card.centerx)
+            self.draw_center(spec["role"], card.y + 144, WHITE if rescued else MUTED, self.tiny_font, center_x=card.centerx)
+            st = "ĐÃ GIẢI CỨU" if rescued else f"Mắc kẹt: Map {spec['home_map']}"
+            self.draw_center(st, card.y + 168, GREEN if rescued else ORANGE, self.tiny_bold, center_x=card.centerx)
+            self.draw_text_fit(spec["ability_desc"], card.x + 12, card.y + 194, card.width - 24, MUTED, self.tiny_font)
+
+        self.draw_text("KHO ĐỒ 7 VẬT PHẨM NHIỆM VỤ:", 74, 396, PURPLE, self.small_bold)
+        iw = 166
+        for i, item_id in enumerate(MISSION_ITEM_ORDER):
+            spec = MISSION_ITEMS[item_id]
+            qty = state.inventory.get(item_id, 0)
+            card = pygame.Rect(74 + i * (iw + 8), 426, iw, 182)
+            pygame.draw.rect(self.screen, (14, 22, 44), card, border_radius=10)
+            pygame.draw.rect(self.screen, spec["color"] if qty > 0 else (56, 66, 88), card, 2, border_radius=10)
+            self.draw_icon(spec["icon_key"], (card.centerx, card.y + 52), max_size=62, fallback_color=spec["color"])
+            self.draw_center(spec["name"].split()[0], card.y + 98, spec["color"], self.tiny_bold, center_x=card.centerx)
+            self.draw_center(f"Số lượng: {qty}", card.y + 122, WHITE if qty > 0 else MUTED, self.small_bold, center_x=card.centerx)
+            self.draw_center(spec["vn_name"][:18], card.y + 150, MUTED, self.tiny_font, center_x=card.centerx)
+
+        self.draw_button(BACK_BUTTON, "QUAY LẠI", hovered=BACK_BUTTON.collidepoint(mp))
+
+    def draw_mission_completed(self, state, mouse_pos=None):
+        mp = mouse_pos or (-1, -1)
+        self.screen.blit(self._dim_full, (0, 0))
+
+        panel = pygame.Rect(WIDTH // 2 - 430, 62, 860, 630)
+        pygame.draw.rect(self.screen, (12, 22, 44), panel, border_radius=16)
+        pygame.draw.rect(self.screen, GREEN, panel, 3, border_radius=16)
+
+        smap = state.station_map
+        self.draw_center("HOÀN THÀNH NHIỆM VỤ MÀN CHƠI!", panel.y + 42, GREEN, self.big_font)
+        self.draw_center(f"{smap.code} – {smap.name} ({smap.vn_name})", panel.y + 84, CYAN, self.font)
+        self.draw_center("Tất cả mục tiêu nhiệm vụ, vật phẩm và giải cứu của khu vực đã hoàn tất 100%!", panel.y + 110, GOLD, self.tiny_bold)
+
+        lx = panel.x + 38
+        y = panel.y + 136
+        self.draw_text("NHIỆM VỤ ĐÃ HOÀN THÀNH:", lx, y, GOLD, self.small_bold)
+        y += 28
+        rows, _ = state.get_mission_checklist()
+        for r in rows:
+            self.draw_text(f"[OK] {r['label']} ({r['cur']}/{r['req']})", lx + 8, y, GREEN, self.small_font)
+            y += 26
+
+        y += 14
+        kills_total = sum(state.map_kills_by_type.values())
+        self.draw_text(f"SỐ QUÁI ĐÃ TIÊU DIỆT TRONG MÀN: {kills_total}", lx, y, ORANGE, self.small_bold)
+        y += 30
+        self.draw_text(f"PHI HÀNH ĐOÀN ĐÃ GIẢI CỨU: {len(state.map_rescued_crew)} (Tổng đội: {len(state.rescued_crew)}/4)", lx, y, CYAN, self.small_bold)
+        y += 32
+        cx = lx + 36
+        for cid in sorted(state.map_rescued_crew):
+            spec = CREW_SPECS[cid]
+            self.draw_icon(spec["icon_key"], (cx, y + 26), max_size=54, fallback_color=spec["color"])
+            self.draw_center(spec["name"].split()[0], y + 64, GOLD, self.tiny_bold, center_x=cx)
+            cx += 98
+
+        rx = panel.centerx + 30
+        ry = panel.y + 136
+        self.draw_text("VẬT PHẨM ĐÃ THU THẬP TRONG MÀN:", rx, ry, PURPLE, self.small_bold)
+        ry += 28
+        shown_any = False
+        for item_id in MISSION_ITEM_ORDER:
+            cnt = state.map_items_collected.get(item_id, 0)
+            if cnt > 0:
+                shown_any = True
+                spec = MISSION_ITEMS[item_id]
+                self.draw_icon(spec["icon_key"], (rx + 18, ry + 12), max_size=26, fallback_color=spec["color"])
+                self.draw_text(f"{spec['name']}  x{cnt}", rx + 42, ry + 4, spec["color"], self.small_bold)
+                ry += 32
+        if not shown_any:
+            self.draw_text("Không có vật phẩm phát sinh.", rx, ry, MUTED, self.small_font)
+
+        if smap.id < 5:
+            unlock_msg = f"ĐÃ MỞ KHÓA: MÀN {smap.id + 1} – {MAP_META[smap.id + 1]['name']}!"
+            btn_lbl = "TIẾP TỤC [ENTER]"
+        else:
+            unlock_msg = "TẤT CẢ 5 MÀN CHIẾN DỊCH ĐÃ ĐƯỢC GIẢI PHÓNG!"
+            btn_lbl = "TIẾP TỤC — KẾT THÚC"
+        self.draw_center(unlock_msg, panel.bottom - 110, GOLD, self.font)
+
+        self.draw_button(MISSION_REPLAY_BUTTON, "CHƠI LẠI [R]", hovered=MISSION_REPLAY_BUTTON.collidepoint(mp), accent=ORANGE)
+        self.draw_button(MISSION_CONTINUE_BUTTON, btn_lbl, hovered=MISSION_CONTINUE_BUTTON.collidepoint(mp), accent=GREEN)
+        self.draw_button(MISSION_HOME_BUTTON, "VỀ MENU [ESC]", hovered=MISSION_HOME_BUTTON.collidepoint(mp), accent=CYAN)
+
+    def draw_paused(self, state, hand_ctrl, mouse_pos=None):
+        mp = mouse_pos or (-1, -1)
+        self.draw_playing(state, hand_ctrl)
+        self.screen.blit(self._dim_full, (0, 0))
+        panel = pygame.Rect(WIDTH // 2 - 240, 210, 480, 360)
+        pygame.draw.rect(self.screen, (10, 18, 36), panel, border_radius=14)
+        pygame.draw.rect(self.screen, CYAN, panel, 2, border_radius=14)
+        self.draw_center("TẠM DỪNG NHIỆM VỤ", panel.y + 42, CYAN, self.big_font)
+        self.draw_center(f"{state.station_map.code} – {state.station_map.name}", panel.y + 84, GOLD, self.small_bold)
+        self.draw_button(PAUSE_RESUME_BUTTON, "TIẾP TỤC [P]", hovered=PAUSE_RESUME_BUTTON.collidepoint(mp), accent=GREEN)
+        self.draw_button(PAUSE_REPLAY_BUTTON, "CHƠI LẠI [R]", hovered=PAUSE_REPLAY_BUTTON.collidepoint(mp), accent=ORANGE)
+        self.draw_button(PAUSE_STAGE_SELECT_BUTTON, "VỀ CHỌN MÀN", hovered=PAUSE_STAGE_SELECT_BUTTON.collidepoint(mp), accent=BLUE)
+        self.draw_button(PAUSE_HOME_BUTTON, "VỀ TRANG CHỦ [ESC]", hovered=PAUSE_HOME_BUTTON.collidepoint(mp), accent=CYAN)
+
+    def draw_victory(self, state, mouse_pos=None):
+        mp = mouse_pos or (-1, -1)
+        self.draw_center("NHIỆM VỤ HOÀN THÀNH!", 152, GREEN, self.title_font)
+        self.draw_center("TRẠM KHÔNG GIAN BỎ HOANG ĐÃ ĐƯỢC GIẢI CỨU", 216, CYAN, self.font)
+        self.draw_center(
+            f"Tổng quái tiêu diệt: {state.total_kills}  |  Phi hành đoàn giải cứu: {len(state.rescued_crew)}/4  |  AI Scanner: {state.total_scanned_items} vật phẩm",
+            272,
+            WHITE,
+            self.small_bold,
+        )
+        for i, cid in enumerate(CREW_ORDER):
+            self.draw_icon(CREW_SPECS[cid]["icon_key"], (WIDTH // 2 - 210 + i * 140, 404), max_size=104)
+            self.draw_center(CREW_SPECS[cid]["name"], 474, GOLD, self.tiny_bold, center_x=WIDTH // 2 - 210 + i * 140)
+        self.draw_button(VICTORY_REPLAY_BUTTON, "CHƠI LẠI MÀN 3 [R]", hovered=VICTORY_REPLAY_BUTTON.collidepoint(mp), accent=ORANGE)
+        self.draw_button(VICTORY_STAGE_BUTTON, "CHỌN MÀN CHƠI", hovered=VICTORY_STAGE_BUTTON.collidepoint(mp), accent=GREEN)
+        self.draw_button(VICTORY_HOME_BUTTON, "VỀ TRANG CHỦ", hovered=VICTORY_HOME_BUTTON.collidepoint(mp), accent=CYAN)
+
+    def draw_game_over(self, state, mouse_pos=None):
+        mp = mouse_pos or (-1, -1)
+        panel = pygame.Rect(WIDTH // 2 - 340, 150, 680, 410)
+        pygame.draw.rect(self.screen, (14, 18, 36), panel, border_radius=16)
+        pygame.draw.rect(self.screen, RED, panel, 3, border_radius=16)
+
+        self.draw_center("GAME OVER", 224, RED, self.title_font)
+        map_lbl = f"{state.station_map.code} – {state.station_map.name}" if state.station_map is not None else f"MAP {state.selected_map}"
+        self.draw_center(f"Alien Hunter đã cạn HP tại {map_lbl}!", 284, ORANGE, self.font)
+        self.draw_center(
+            f"Tổng quái tiêu diệt: {state.total_kills}  |  Phi hành đoàn đã giải cứu: {len(state.rescued_crew)}/4",
+            332,
+            WHITE,
+            self.small_bold,
+        )
+        self.draw_center(
+            "Chơi lại màn này sẽ khôi phục 150 HP và giữ nguyên các màn đã hoàn thành trước đó!",
+            378,
+            CYAN,
+            self.small_font,
+        )
+        self.draw_button(GAME_OVER_RETRY_BUTTON, "RETRY [ENTER]", hovered=GAME_OVER_RETRY_BUTTON.collidepoint(mp), accent=GREEN)
+        self.draw_button(GAME_OVER_MENU_BUTTON, "MAIN MENU [ESC]", hovered=GAME_OVER_MENU_BUTTON.collidepoint(mp), accent=CYAN)
+
+    def render(self, state, hand_ctrl, mouse_pos=None):
+        if state.game_state in ("playing", "paused", "mission_completed"):
+            if state.game_state == "playing":
+                self.draw_playing(state, hand_ctrl, mouse_pos=mouse_pos)
+            elif state.game_state == "paused":
+                self.draw_paused(state, hand_ctrl, mouse_pos=mouse_pos)
+            else:
+                self._draw_world_in_viewport(state)
+                self._draw_left_sidebar(state, (-1, -1))
+                self._draw_right_sidebar(state)
+                self.draw_mission_completed(state, mouse_pos=mouse_pos)
+            return
+
+        self.draw_menu_bg(state)
+        if state.game_state == "home":
+            self.draw_home(state, mouse_pos)
+        elif state.game_state == "map_select":
+            self.draw_map_select(state, mouse_pos)
+        elif state.game_state == "crew_status":
+            self.draw_crew_status(state, mouse_pos)
+        elif state.game_state == "settings":
+            self.draw_settings(state, mouse_pos)
+        elif state.game_state == "achievements":
+            self.draw_achievements(state, mouse_pos)
+        elif state.game_state == "story":
+            draw_story(self, state, mouse_pos)
+        elif state.game_state == "intro_menu":
+            draw_intro_menu(self, state, mouse_pos)
+        elif state.game_state == "intro_how_to_play":
+            draw_how_to_play(self, state, mouse_pos)
+        elif state.game_state == "intro_items":
+            draw_items_info(self, state, mouse_pos)
+        elif state.game_state == "intro_enemies":
+            draw_enemies_and_crew_info(self, state, mouse_pos)
+        elif state.game_state == "victory":
+            self.draw_victory(state, mouse_pos)
+        elif state.game_state == "game_over":
+            self.draw_game_over(state, mouse_pos)

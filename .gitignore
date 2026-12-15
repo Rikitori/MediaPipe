@@ -1,0 +1,50 @@
+# Python virtual environments
+.venv/
+.venv-1/
+.venv311/
+.venv*/
+venv/
+env/
+ENV/
+
+# Python bytecode & cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environment variables, secrets & credentials
+.env
+.env.*
+*.pem
+*.key
+*secret*
+*credentials*
+*.token
+
+# IDE & editor settings
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Local runtime save data & temporary/cache files
+backups/
+backup_pre_upgrade/
+save_game.json
+*.log
+*.tmp
+*.bak
+.cache/
+.DS_Store
+Thumbs.db
+desktop.ini

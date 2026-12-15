@@ -1,0 +1,66 @@
+====================================================================
+HƯỚNG DẪN CHƠI — ALIEN HUNTER: ABANDONED SPACE STATION (NĂM 2158)
+====================================================================
+
+1. KHỞI CHẠY GAME
+   & D:\MediaPipe\.venv311\Scripts\python.exe D:\MediaPipe\ke_san_alien.py
+
+2. CỐT TRUYỆN & MỤC TIÊU
+   Năm 2158, trạm nghiên cứu không gian mất liên lạc sau cuộc xâm nhập của
+   sinh vật ngoài hành tinh. Bạn là chiến binh ALIEN HUNTER thực hiện sứ mệnh:
+   - Khám phá 3 bản đồ: MAP 1 (Research Laboratory), MAP 2 (Power Control),
+     MAP 3 (Command Center).
+   - Tiêu diệt 3 loại quái vật: ALIEN GRUNT, ALIEN RUNNER, ALIEN TANK.
+   - Sử dụng AI Scanner (Webcam + EfficientDet-Lite0) để nhận diện đồ vật thật
+     và thu thập 7 vật phẩm nhiệm vụ.
+   - Mở khóa cửa an ninh, khôi phục hệ thống điện & liên lạc, giải cứu 4 thành
+     viên phi hành đoàn (Security Officer, Medical Officer, Engineer, Scientist).
+
+3. ĐIỀU KHIỂN MEDIAPIPE 2 BÀN TAY & BÀN PHÍM (PHÂN BIỆT THEO HANDEDNESS)
+   - TAY TRÁI GIƠ 1 NGÓN TRỎ (4 ngón còn lại gập) :
+     * Theo dõi đầu ngón trỏ (LM8) để di chuyển 8 hướng nhanh theo delta time
+       (tinh chỉnh tốc độ tại biến PLAYER_MOVE_SPEED trong game/config.py).
+     * Dự phòng bàn phím: W A S D hoặc các phím Mũi tên.
+   - TAY TRÁI GIƠ ĐỦ 5 NGÓN :
+     * Nhặt 1 vật phẩm gần nhân vật (phải đổi tư thế tay rồi xòe lại mới nhặt tiếp).
+     * Nếu không có vật phẩm gần đó, game thông báo: KHÔNG CÓ VẬT PHẨM GẦN BẠN.
+   - TAY PHẢI GIƠ ĐỦ 5 NGÓN :
+     * Bắn súng Plasma liên tục (Muzzle Flash, lõi Cyan, vệt sáng, tia điện trúng quái).
+     * Dự phòng bàn phím: giữ SPACE.
+   - TAY PHẢI < 5 NGÓN / MẤT TAY :
+     * Ngừng bắn ngay lập tức (KHÔNG tự động bắn, KHÔNG nhầm với tay trái 5 ngón).
+   - Tương tác cửa khóa / giải cứu: Phím E hoặc F.
+
+   BỐ CỤC GIAO DIỆN 3 KHU VỰC (1360x760):
+   - BÊN TRÁI : Minimap thời gian thực toàn bộ bản đồ + Chú thích + Trạng thái tay + Scanner/Medkit.
+   - Ở GIỮA   : Khu vực gameplay rộng thoáng, thanh HP gọn trên cùng, Webcam gọn góc dưới phải.
+   - BÊN PHẢI : Bảng nhiệm vụ, tiến độ hoàn thành màn, kho 7 vật phẩm & 4 phi hành đoàn.
+
+4. CHẾ ĐỘ AI SCANNER NHẬN DIỆN ĐỒ VẬT THẬT [O / TAB]
+   - Nhấn [O] hoặc click nút MỞ SCANNER AI [O] trên màn hình.
+   - Đưa vật thể thật thuộc các lớp COCO của mô hình models/efficientdet_lite0.tflite
+     vào trước camera (độ tin cậy >= 50%):
+     * ACCESS CARD          : Sách / sổ tay / túi xách (book, handbag, suitcase)
+     * ENERGY CELL          : Chai nước / cốc / ly (bottle, cup, wine glass)
+     * REPAIR COMPONENT     : Kéo / thìa / dĩa / dao / bàn chải (scissors, fork, spoon, toothbrush)
+     * DATA MODULE          : Laptop / bàn phím / màn hình (laptop, keyboard, tv)
+     * MEDICAL KIT          : Ba lô / bát / bình hoa (backpack, bowl, vase)
+     * COMMUNICATION DEVICE : Điện thoại / điều khiển từ xa (cell phone, remote)
+     * NAVIGATION CHIP      : Chuột máy tính / đồng hồ (mouse, clock)
+   - Nhấn [ENTER] / [C] / Nắm tay phải hoặc click nút XÁC NHẬN THU THẬP để cộng vào kho.
+   - Hệ thống có thời gian chờ 6s chống cộng vô hạn và KHÔNG tự cấp vật phẩm nếu camera
+     không nhận diện được vật thể hợp lệ.
+
+5. 4 PHI HÀNH ĐOÀN HỖ TRỢ (LƯU QUA CÁC MÀN)
+   - SECURITY OFFICER : Đi theo bảo vệ và tự động bắn quái vật gần bạn.
+   - MEDICAL OFFICER  : Tự động hồi +35 HP khi máu <= 75% (hoặc nhấn [H]), 4 lượt/màn.
+   - ENGINEER         : Tăng gấp đôi tốc độ khôi phục hệ thống điện / liên lạc & mở cửa.
+   - SCIENTIST        : Phân tích dữ liệu & hiển thị mũi tên radar chỉ tới mục tiêu tiếp theo.
+
+6. PHÍM TIỆN ÍCH KHÁC & EASY MODE (EASY_MODE_CONFIG trong game/config.py)
+   - HP tối đa: 150 HP | Medical Kit: +50 HP (phím M) | Quái giảm HP/tốc độ/sát thương.
+   - Khi GAME OVER: Nhấn RETRY [ENTER] để chơi lại màn hiện tại (giữ nguyên các màn đã hoàn thành)
+     hoặc MAIN MENU [ESC] để về trang chủ.
+   - R (trong AI Scanner): Thử quét lại vật thể.
+   - V : Đổi góc / Ẩn khung webcam
+   - P : Tạm dừng | F9 : Giảm hiệu ứng | F11 : Toàn màn hình | ESC : Quay lại / Thoát

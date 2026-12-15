@@ -1,0 +1,134 @@
+========================================================================
+        HƯỚNG DẪN SỬ DỤNG KỸ NĂNG - ALIEN HUNTER: THE LAST SIGNAL
+========================================================================
+
+Game hỗ trợ 2 cách kích hoạt kỹ năng:
+  1) Cử chỉ hai tay qua webcam (MediaPipe Hands).
+  2) Phím tắt bàn phím dự phòng (hoặc chọn trực tiếp bằng chuột ở Màn 6).
+
+------------------------------------------------------------------------
+I. ĐIỀU KHIỂN CƠ BẢN (TAY TRÁI, TAY PHẢI & BÀN PHÍM)
+------------------------------------------------------------------------
+1. DI CHUYỂN NHÂN VẬT (KAEL):
+   - MediaPipe : Tay TRÁI giơ 1 ngón trỏ (4 ngón còn lại gập) và nghiêng
+                 theo 8 hướng muốn đi.
+   - Bàn phím  : W / A / S / D hoặc các phím Mũi tên.
+   - Lướt nhanh (Dash)  : Phím SHIFT (hồi chiêu 0.65 giây).
+   - Né đòn (Dodge)     : Phím C (hồi chiêu 0.82 giây, có khung bất tử ngắn).
+
+2. ĐÒN ĐÁNH THƯỜNG - PLASMA ATTACK:
+   - MediaPipe : Tay PHẢI giơ ĐỦ 5 ngón tay để bắn liên tục.
+                 Khi hạ ngón tay (< 5 ngón) hoặc rút tay khỏi camera,
+                 nhân vật sẽ ngừng bắn ngay lập tức.
+   - Bàn phím  : Giữ phím SPACE.
+   - Thông số  : Sát thương 24 / phát | Tầm bắn 440 px.
+
+3. TƯƠNG TÁC KHÁC:
+   - Nhặt vật phẩm nhiệm vụ : Tay TRÁI giơ đủ 5 ngón gần vật phẩm (hoặc phím E).
+   - Giải cứu phi hành đoàn : Tay TRÁI giơ 2 ngón gần buồng cứu hộ (hoặc phím E).
+   - Dùng Hộp Y Tế (Medkit) : Phím M.
+   - Gọi Dr. Veyra hồi máu  : Phím H (khi đã giải cứu ở Màn 2).
+   - Mở AI Scanner          : Phím O.
+   - Tạm dừng / Về trang chủ: Phím P (tạm dừng) / ESC.
+
+------------------------------------------------------------------------
+II. 3 KỸ NĂNG THƯỜNG (NORMAL SKILLS) - DÙNG ĐƯỢC Ở TẤT CẢ CÁC MÀN (1-6)
+------------------------------------------------------------------------
+* Nguyên tắc: Chỉ dùng BÀN TAY PHẢI để kích hoạt 3 kỹ năng thường.
+
+1. KỸ NĂNG THƯỜNG 1 - BÃO ĐẠN (Phím [1])
+   - Cử chỉ MediaPipe : Tay PHẢI giơ 1 ngón trỏ (4 ngón còn lại gập).
+   - Phím tắt         : 1
+   - Sát thương       : 38 x 5 tia đạn Plasma đa hướng.
+   - Phạm vi          : 520 px.
+   - Thời gian hiệu lực: 0.9 giây | Hồi chiêu: 1.4 giây.
+   - Công dụng        : Dọn nhanh đàn quái thường áp sát ở tầm trung.
+
+2. KỸ NĂNG THƯỜNG 2 - KHIÊN NĂNG LƯỢNG (Phím [2])
+   - Cử chỉ MediaPipe : Tay PHẢI giơ 2 ngón (ngón trỏ và ngón giữa).
+   - Phím tắt         : 2
+   - Hiệu ứng         : Tạo lá chắn năng lượng hấp thụ tối đa 140 sát thương.
+   - Phạm vi          : Bản thân.
+   - Thời gian hiệu lực: 4.5 giây | Hồi chiêu: 8.0 giây.
+   - Công dụng        : Chống đòn khi Boss xả đạn hoặc khi HP xuống thấp.
+
+3. KỸ NĂNG THƯỜNG 3 - TÊN LỬA TRUY ĐUỔI (Phím [3])
+   - Cử chỉ MediaPipe : Tay PHẢI giơ 3 ngón.
+   - Phím tắt         : 3
+   - Sát thương       : 180 x 3 tên lửa tự động tìm và truy đuổi mục tiêu.
+   - Phạm vi          : Toàn đấu trường.
+   - Thời gian hiệu lực: 2.2 giây | Hồi chiêu: 5.0 giây.
+   - Công dụng        : Cấu rỉa Boss từ xa và tiêu diệt quái di chuyển nhanh.
+
+------------------------------------------------------------------------
+III. 4 KỸ NĂNG ĐẶC BIỆT (SPECIAL SKILLS) - MỞ KHÓA Ở MÀN 4, MÀN 5, MÀN 6
+------------------------------------------------------------------------
+* Nguyên tắc kích hoạt bằng MediaPipe:
+  - Phải đưa CẢ HAI TAY vào khung hình camera và thực hiện ĐỒNG BỘ cử chỉ.
+  - Giữ ổn định cử chỉ khoảng 0.7 giây để xác nhận kết ấn.
+  - Trong lúc đang kết ấn tổ hợp 2 tay, lệnh di chuyển tay trái tạm dừng
+    để tránh nhận nhầm; sau khi tung chiêu sẽ trả lại điều khiển bình thường.
+  - Mỗi kỹ năng đặc biệt có chuỗi hoạt ảnh điện ảnh kéo dài 5.0 giây.
+  - Không thể kích hoạt lặp lại cùng kỹ năng khi hoạt ảnh của nó đang chạy.
+
+1. KỸ NĂNG ĐẶC BIỆT 1 - PHÂN THÂN THIÊN LÔI (Phím [4])
+   - Cử chỉ MediaPipe : Cả 2 tay cùng giơ 1 ngón trỏ (giữ ~0.7 giây).
+   - Phím tắt         : 4
+   - Sát thương       : 34 / phát (3 phân thân sấm sét tự tấn công liên hoàn).
+   - Phạm vi          : 380 px.
+   - Thời lượng       : 5.0 giây | Hồi chiêu: 15.0 giây.
+   - Công dụng        : Triệu hồi 3 phân thân điện hỗ trợ xả sát thương liên tục.
+
+2. KỸ NĂNG ĐẶC BIỆT 2 - VÔ LƯỢNG KHÔNG XỨ (Phím [5])
+   - Cử chỉ MediaPipe : Cả 2 tay cùng giơ 2 ngón (giữ ~0.7 giây).
+   - Phím tắt         : 5
+   - Sát thương       : 220 / nhịp gây sát thương diện rộng và khống chế Boss.
+   - Phạm vi          : Toàn vùng lãnh địa.
+   - Thời lượng       : 5.0 giây | Hồi chiêu: 30.0 giây.
+   - Công dụng        : Đóng băng/làm chậm Boss và quái trong lãnh địa vũ trụ.
+
+3. KỸ NĂNG ĐẶC BIỆT 3 - MA ĐIỆN HUYẾT NGỤC (Phím [6])
+   - Cử chỉ MediaPipe : Cả 2 tay cùng giơ 3 ngón (giữ ~0.7 giây).
+   - Phím tắt         : 6
+   - Sát thương       : 165 / nhịp (lãnh địa trảm kích đỏ đen liên tục).
+   - Phạm vi          : 440 px quanh nhân vật.
+   - Thời lượng       : 5.0 giây | Hồi chiêu: 37.5 giây.
+   - Công dụng        : Gây sát thương dồn cực mạnh lên nhóm quái và Boss ở gần.
+
+4. KỸ NĂNG ĐẶC BIỆT 4 - ORBITAL ANNIHILATION (Phím [7])
+   - Cử chỉ MediaPipe : Cả 2 tay cùng nắm đấm (giữ ~0.7 giây).
+   - Phím tắt         : 7
+   - Sát thương       : 1.150 sát thương tia Plasma từ vệ tinh quỹ đạo.
+   - Phạm vi          : 960 px.
+   - Thời lượng       : 5.0 giây | Hồi chiêu: 40.0 giây.
+   - Cơ chế tự khóa   : Tự động ưu tiên khóa Alien/Boss đang tấn công hoặc
+                        gần người chơi nhất trong phạm vi. Nếu không có mục
+                        tiêu hợp lệ, kỹ năng sẽ không bị mất hồi chiêu và báo
+                        "KHÔNG CÓ MỤC TIÊU".
+
+------------------------------------------------------------------------
+IV. THỬ NGHIỆM KỸ NĂNG TẠI MÀN 6 (PHÒNG HUẤN LUYỆN)
+------------------------------------------------------------------------
+Trong Màn 6 (TRAINING ARENA), bạn có thể kiểm tra toàn bộ kỹ năng trực tiếp
+bằng CHUỘT mà không cần cử chỉ tay:
+  - Nhấp chuột vào biểu tượng kỹ năng ở bảng bên phải (PLASMA ATTACK,
+    3 kỹ năng thường, 4 kỹ năng đặc biệt).
+  - Nhấn nút [USE SKILL] để thi triển ngay bằng hệ thống chiến đấu thật.
+  - Có sẵn các nút tùy chọn kiểm thử:
+      + Bật / tắt thời gian hồi chiêu (Cooldown).
+      + Bật / tắt bất tử (God Mode).
+      + Bật / tắt hiển thị vùng ảnh hưởng (AoE).
+      + Triệu hồi Alien / Boss mục tiêu, hồi sinh mục tiêu, xóa mục tiêu
+        và Reset phòng huấn luyện.
+
+------------------------------------------------------------------------
+V. LƯU Ý & MẸO SỬ DỤNG HIỆU QUẢ
+------------------------------------------------------------------------
+- Đặt bàn tay rõ trong khung hình webcam (đủ ánh sáng, không chồng hai tay
+  lên nhau) để MediaPipe phân biệt chính xác tay trái và tay phải.
+- Nếu không đưa tay vào camera, game vẫn chạy bình thường (không tự dừng)
+  và nhân vật đứng yên an toàn.
+- Ở chế độ AI Tự Chơi (AI AUTO), AI sẽ tự động kết hợp bắn Plasma, 3 kỹ
+  năng thường và tự kích hoạt 4 kỹ năng đặc biệt (tại Màn 4, 5, 6) theo
+  tình huống chiến đấu.
+========================================================================

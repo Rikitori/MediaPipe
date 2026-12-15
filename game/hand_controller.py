@@ -150,6 +150,7 @@ class HandTrackState:
         self.velocity = (0.0, 0.0)
         self.move_vec = (0.0, 0.0)
         self.smooth_pos = None
+        self.move_anchor = None
         self.smoother = _OneEuro2D(min_cutoff=2.6, beta=18.5, d_cutoff=1.4)
         self.candidate_gesture = "no_hand"
         self.candidate_since_t = 0.0
@@ -186,6 +187,7 @@ class HandTrackState:
         self.action_active = False
         self.move_vec = (0.0, 0.0)
         self.smooth_pos = None
+        self.move_anchor = None
         self.smoother.reset()
         self.candidate_gesture = "no_hand"
         self.candidate_since_t = 0.0
@@ -440,8 +442,8 @@ class HandController:
     HANDEDNESS_MIN_SCORE = 0.54
     HANDEDNESS_KEEP_SCORE = 0.48
     HANDEDNESS_PAIR_MIN_SCORE = 0.42
-    LEFT_DEADZONE = 0.036
-    LEFT_MAX_DEFLECT = 0.19
+    LEFT_DEADZONE = 0.02
+    LEFT_MAX_DEFLECT = 0.12
     LEFT_MOVE_CONFIRM_FRAMES = 1
     LEFT_RESCUE2_CONFIRM_FRAMES = 2
     LEFT_RESCUE2_CONFIRM_SEC = 0.070
@@ -831,7 +833,9 @@ class HandController:
         if draw_preview:
             fh, fw = draw_bgr.shape[:2]
             dz_r = int(self.LEFT_DEADZONE * min(fw, fh))
-            cv2.circle(draw_bgr, (fw // 2, fh // 2), max(6, dz_r), (70, 210, 255), 1, cv2.LINE_AA)
+            anchor = self.leftHandState.move_anchor or (0.5, 0.5)
+            dz_center = (int(anchor[0] * fw), int(anchor[1] * fh))
+            cv2.circle(draw_bgr, dz_center, max(6, dz_r), (70, 210, 255), 1, cv2.LINE_AA)
 
         # 3. Tinh dt & kiem tra Uu tien 2 tay cho 5 Ky nang Dac biet TRUOC (Muc 6)
         if self._last_seal_tick_t is None:
@@ -1219,9 +1223,9 @@ class HandController:
             )
         return None, None
 
-    def _compute_left_index_move(self, sx, sy):
-        dx = sx - 0.5
-        dy = sy - 0.5
+    def _compute_left_index_move(self, sx, sy, anchor=(0.5, 0.5)):
+        dx = sx - anchor[0]
+        dy = sy - anchor[1]
         radial = math.hypot(dx, dy)
         if radial <= self.LEFT_DEADZONE:
             return (0.0, 0.0), "GIỮA (DỪNG)", "TRÁI 1 NGÓN: GIỮA (DỪNG)"
@@ -1267,6 +1271,9 @@ class HandController:
         st.finger_count = f_cnt
         st.gesture = gest
 
+        if gest != "index_move" or suppress_action:
+            st.move_anchor = None
+
         if suppress_action:
             st.pickup_locked = False
             st.rescue_active = False
@@ -1286,7 +1293,9 @@ class HandController:
             tip8 = (float(left_lm.landmark[8].x), float(left_lm.landmark[8].y))
             sx, sy = st.smoother.filter(tip8[0], tip8[1], cap_t)
             st.smooth_pos = (sx, sy)
-            vec, act_lbl, status_txt = self._compute_left_index_move(sx, sy)
+            if st.move_anchor is None:
+                st.move_anchor = (sx, sy)
+            vec, act_lbl, status_txt = self._compute_left_index_move(sx, sy, st.move_anchor)
             st.move_vec = vec
             st.gesture_label = "1 ngón trỏ"
             st.action_active = math.hypot(vec[0], vec[1]) > 0.01
@@ -1377,9 +1386,10 @@ class HandController:
                 col_l = (160, 175, 200)
             if gest == "index_move" and st.smooth_pos is not None:
                 fh, fw = draw_bgr.shape[:2]
+                anchor = st.move_anchor or (0.5, 0.5)
                 cv2.line(
                     draw_bgr,
-                    (fw // 2, fh // 2),
+                    (int(anchor[0] * fw), int(anchor[1] * fh)),
                     (int(st.smooth_pos[0] * fw), int(st.smooth_pos[1] * fh)),
                     (80, 240, 255),
                     2,
@@ -1521,9 +1531,12 @@ class HandController:
             st.collect_active = False
             sx, sy = st.smoother.filter(index_tip_pos[0], index_tip_pos[1], t_sec)
             st.smooth_pos = (sx, sy)
-            vec, _, st_txt = self._compute_left_index_move(sx, sy)
+            if st.move_anchor is None:
+                st.move_anchor = (sx, sy)
+            vec, _, st_txt = self._compute_left_index_move(sx, sy, st.move_anchor)
             st.move_vec = vec
             return vec, False, st_txt
+        st.move_anchor = None
         if raw_gesture == "rescue_2":
             st.smooth_pos = None
             st.smoother.reset()

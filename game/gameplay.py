@@ -941,6 +941,13 @@ def _find_nearest_visible_enemy(state, origin_pos, max_range=430.0):
         if d < best_d and (smap is None or smap.has_line_of_sight((ox, oy), (ex, ey))):
             best_d = d
             best = enemy
+    boss = getattr(state, "active_boss", None)
+    if boss is not None and boss.get("hp", 0) > 0 and not boss.get("defeated_locked"):
+        ex, ey = boss["rect"].center
+        d = math.hypot(ex - ox, ey - oy)
+        if d < best_d and (smap is None or smap.has_line_of_sight((ox, oy), (ex, ey))):
+            best_d = d
+            best = boss
     return best
 
 
